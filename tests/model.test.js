@@ -175,3 +175,30 @@ test('effects can run for part of a clip and stay on the same footage', () => {
   M.setFxSpan(right, 'blur', 0, 99);
   assert.equal(right.fxAt.blur, undefined);
 });
+
+test('moving a clip takes the later ones with it, and can swap back', () => {
+  const { p, add } = setup();
+  const a = add(0, 2), b = add(2, 3), c = add(5, 1);
+  const at = () => [a.start, b.start, c.start];
+  M.moveWithLater(p, b.id, 4);
+  assert.deepEqual(at(), [0, 4, 7]);
+  M.moveWithLater(p, b.id, 1); // blocked by a, but not past its middle
+  assert.deepEqual(at(), [0, 2, 5]);
+  M.moveWithLater(p, b.id, -1);
+  assert.deepEqual(at(), [3, 0, 5]);
+});
+
+test('dragging an edge makes room, both ways', () => {
+  const { p, add } = setup();
+  const a = add(0, 2), b = add(2, 3, { in: 1 }), c = add(5, 1);
+  M.stretchEnd(p, b.id, 7, true);
+  assert.deepEqual([b.dur, c.start], [5, 7]);
+  M.stretchEnd(p, b.id, 4, true);
+  assert.deepEqual([b.dur, c.start], [2, 4]);
+  M.stretchStart(p, b.id, 0.5, true); // only 1s of footage in front
+  assert.deepEqual([b.start, b.dur, b.in, c.start], [2, 3, 0, 5]);
+  M.stretchEnd(p, a.id, 1, false); // "Move together" off: nothing else moves
+  assert.deepEqual([a.dur, b.start, c.start], [1, 2, 5]);
+  M.stretchEnd(p, a.id, 2.5, false); // unless it is in the way
+  assert.deepEqual([b.start, c.start], [2.5, 5.5]);
+});

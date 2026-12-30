@@ -151,6 +151,49 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape")
     assert page.evaluate("HC.app.selected") is None
 
+    # --- clips are made longer and shorter by their own edges, and later ones move along ---
+    state = lambda: page.evaluate("HC.model.onTrack(HC.app.project, 'v1').map(c => [c.start, c.dur])")
+    page.evaluate("HC.app.timeline.setZoom(70); HC.app.timeline.dom.scroll.scrollLeft = 0")
+    was = state()
+    def drag(sel, side, dx, dy=30):
+        r = page.locator(sel).bounding_box()
+        x = {"right": r["x"] + r["width"] - 6, "left": r["x"] + 6, "middle": r["x"] + r["width"] / 2}[side]
+        page.mouse.move(x, r["y"] + dy)
+        page.mouse.down()
+        page.mouse.move(x + dx, r["y"] + dy, steps=6)
+        if side == "right":
+            page.screenshot(path=out / "t11-edges.png")
+        page.mouse.up()
+        page.wait_for_timeout(100)
+    second = "[data-clip='%s']" % page.evaluate("HC.app.project.clips[1].id")
+    page.evaluate("HC.app.project.clips[1].fx = { blur: 0.1 }; HC.app.commit()")
+    for dy in (24, 42):  # also where the effect bar is
+        drag(second, "right", 140, dy)
+        now = state()
+        assert abs(now[1][1] - was[1][1] - 2) < 0.15 and abs(now[2][0] - was[2][0] - 2) < 0.15, (was, now)
+        page.keyboard.press("Control+z")
+    drag(second, "right", -70)
+    now = state()
+    assert abs(now[1][1] - was[1][1] + 1) < 0.15 and abs(now[2][0] - was[2][0] + 1) < 0.15, now
+    page.keyboard.press("Control+z")
+    drag(second, "left", 70)
+    now = state()
+    assert abs(now[1][0] - was[1][0]) < 0.01 and abs(now[1][1] - was[1][1] + 1) < 0.15 and abs(now[2][0] - was[2][0] + 1) < 0.15, now
+    page.keyboard.press("Control+z")
+    drag(second, "middle", 105, 24)
+    now = state()
+    assert abs(now[1][0] - was[1][0] - 1.5) < 0.15 and abs(now[2][0] - was[2][0] - 1.5) < 0.15, now
+    drag(second, "middle", -130, 24)  # and back again
+    now = state()
+    assert abs(now[1][0] - was[1][0]) < 0.01 and abs(now[2][0] - was[2][0]) < 0.01, now
+    page.click("#follow")
+    drag(second, "right", -70)
+    assert abs(state()[2][0] - was[2][0]) < 0.01
+    page.keyboard.press("Control+z")
+    page.click("#follow")
+    page.evaluate("HC.app.project.clips[1].fx = {}; HC.app.commit(); HC.app.timeline.fit()")
+    assert state() == was, (state(), was)
+
     # --- the sidebar, by hand ---
     page.click(".cut >> nth=0")
     page.fill("#panel-transitions .search", "shake")

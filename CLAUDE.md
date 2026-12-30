@@ -27,6 +27,7 @@ JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), 
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.
 New fields need a default in `newProject` or `newClip`; `upgrade()` then fills them in for old projects.
 `clip.fxAt[id] = {from, len}` limits an effect to part of a clip; go through `fxSpan`, `setFxSpan` and `fxOn` in `model.js`.
+Dragging on the timeline goes through `moveWithLater`, `stretchStart` and `stretchEnd`; `prefs.follow` ("Move together") decides whether later clips on the track come along. Captions always move alone.
 Call `app.live()` while a control is dragged and `app.commit()` once when it is finished (that is one undo step).
 The database name `horizon-cut` stays as it is, or saved projects are lost.
 

@@ -132,7 +132,7 @@
         this.slider(s, 'Speed', 0.25, 4, 0.05,
           () => (pending === null ? this.c.speed : pending), (v) => { pending = v; },
           (v) => v.toFixed(2) + '×', 1,
-          () => { M.setSpeed(this.app.project, this.c.id, pending); pending = null; });
+          () => { M.setSpeed(this.app.project, this.c.id, pending, this.app.prefs.follow); pending = null; });
         const a = s;
         this.slider(a, 'Volume', 0, 2, 0.01, ...num('volume'), pct, 1);
         this.slider(a, 'Fade in', 0, 5, 0.1, ...num('fadeIn'), sec, 0);
@@ -146,7 +146,7 @@
 
     length(c0) {
       const s = this.section('Length');
-      const set = (v) => { M.setLength(this.app.project, this.c.id, v); this.app.change(); };
+      const set = (v) => { M.setLength(this.app.project, this.c.id, v, this.app.prefs.follow); this.app.change(); };
       const row = el('div', 'length');
       const less = el('button', '', '−'), more = el('button', '', '+');
       less.setAttribute('aria-label', 'One second shorter');

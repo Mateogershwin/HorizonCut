@@ -4,6 +4,7 @@
   const M = HC.model;
   const PAD = 12; // px before 0:00
   const SNAP_PX = 8;
+  const EDGE = 13; // width of the strip that changes a clip's length
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -99,7 +100,7 @@
         window.removeEventListener('pointercancel', up);
       };
       const up = () => { stop(); if (end) end(); };
-      const key = (e) => { if (e.key === 'Escape') { stop(); this.app.undoDrag(); } };
+      const key = (e) => { if (e.key === 'Escape') { stop(); this.sizing = null; this.app.undoDrag(); } };
       window.addEventListener('keydown', key, true);
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
@@ -113,6 +114,9 @@
       const app = this.app, p = app.project;
       app.select(clip.id);
       const orig = JSON.parse(JSON.stringify(clip));
+      const starts = new Map(p.clips.map((c) => [c.id, c.start]));
+      const captions = !!clip.caption; // each caption is timed to speech, so they move alone
+      const touching = orig.start < 0.02 || !!M.before(p, clip);
       const x0 = e.clientX, y0 = e.clientY;
       let moved = false;
       this.track((ev) => {
@@ -120,33 +124,46 @@
         moved = true;
         const c = M.getClip(app.project, clip.id);
         if (!c) return;
+        // Work from where everything was when the drag began.
         Object.assign(c, JSON.parse(JSON.stringify(orig)));
+        for (const o of p.clips) o.start = starts.get(o.id);
+        const follow = app.prefs.follow && !captions;
         const dt = (ev.clientX - x0) / this.zoom;
         const tol = ev.altKey || !app.prefs.snap ? -1 : SNAP_PX / this.zoom;
         const head = [app.player.t];
+        // Clips that are about to move along are no use as something to snap to.
+        const fixed = follow ? { clips: p.clips.filter((o) => o.track !== c.track || o.start < c.start) } : p;
         let line = null;
         if (mode === 'move') {
           let start = orig.start + dt;
-          const a = M.snap(p, start, tol, c.id, head);
-          const b = M.snap(p, start + c.dur, tol, c.id, head);
+          const a = M.snap(fixed, start, tol, c.id, head);
+          const b = M.snap(fixed, start + c.dur, tol, c.id, head);
           if (a !== null && (b === null || Math.abs(a - start) <= Math.abs(b - start - c.dur))) { start = a; line = a; }
           else if (b !== null) { start = b - c.dur; line = b; }
           const over = p.tracks.find((t) => t.id === this.trackAt(ev.clientY));
           if (over && over.type === M.trackType(c.kind)) c.track = over.id;
-          c.start = M.nearestFree(p, c.track, start, c.dur, c.id);
+          if (follow && c.track === orig.track) M.moveWithLater(p, c.id, start);
+          else c.start = M.nearestFree(p, c.track, start, c.dur, c.id);
         } else {
           let t = (mode === 'left' ? orig.start : M.clipEnd(orig)) + dt;
-          const s = M.snap(p, t, tol, c.id, head);
+          if (mode === 'right' && M.isTimed(c)) head.push(c.start + (M.getMedia(p, c.mediaId).duration - c.in) / c.speed); // where the footage ends
+          const s = M.snap(fixed, t, tol, c.id, head);
           if (s !== null) { t = s; line = s; }
-          mode === 'left' ? M.trimStart(p, c.id, t) : M.trimEnd(p, c.id, t);
+          mode === 'left' ? M.stretchStart(p, c.id, t, follow) : M.stretchEnd(p, c.id, t, follow);
         }
+        this.sizing = mode === 'move' ? null : c.id; // shows the length on the clip
         this.showSnap(line);
         this.render();
         app.player.refresh();
       }, () => {
         this.showSnap(null);
-        if (moved) app.commit();
-        else if (mode === 'move') {
+        this.sizing = null;
+        if (moved) {
+          const c = M.getClip(app.project, clip.id);
+          const gap = c && mode === 'left' && app.prefs.follow && !captions && touching ? c.start - orig.start : 0;
+          if (gap > 0.001) M.moveWithLater(app.project, c.id, orig.start); // shortened from the front: close up
+          app.commit();
+        } else if (mode === 'move') {
           // A click also brings the clip into view, so changes to it can be seen.
           const t = this.timeAt(x0);
           if (app.player.t < clip.start || app.player.t >= M.clipEnd(clip)) app.player.seek(Math.min(t, M.clipEnd(clip) - 0.05));
@@ -242,21 +259,25 @@
       const media = c.mediaId && M.getMedia(p, c.mediaId);
       if (media && w > 12) this.paint(n, c, media, w);
       const label = c.kind === 'text' ? c.text.value.replace(/\s+/g, ' ') : c.kind === 'sticker' ? c.sticker.id : media.name;
+      if (this.sizing === c.id) n.append(el('span', 'clip-size', c.dur.toFixed(1) + 's'));
       n.append(el('span', 'clip-label', (c.speed !== 1 ? c.speed + '× ' : '') + label));
       n.title = label;
       for (const side of ['left', 'right']) {
         const h = el('i', 'trim ' + side);
+        h.title = 'Drag to make this shorter or longer';
         h.addEventListener('pointerdown', (e) => this.grab(e, c, side));
         n.append(h);
       }
       n.addEventListener('pointerdown', (e) => this.grab(e, c, 'move'));
       // One bar for each effect: drag its ends to make it shorter or longer, or drag it along.
-      if (media && w > 40) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
+      if (media && w > 60) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
         const [a, b] = M.fxSpan(c, fx.id);
         const bar = el('div', 'fx-bar', fx.name);
         bar.dataset.fx = fx.id;
-        bar.style.left = a * this.zoom + 'px';
-        bar.style.width = Math.max(10, (b - a) * this.zoom) + 'px';
+        // Kept clear of the clip's own edges, so those can always be grabbed.
+        const x1 = Math.max(EDGE, a * this.zoom), x2 = Math.min(w - EDGE, b * this.zoom);
+        bar.style.left = x1 + 'px';
+        bar.style.width = Math.max(10, x2 - x1) + 'px';
         bar.style.bottom = i * 13 + 1 + 'px';
         bar.title = `${fx.name}: ${(b - a).toFixed(1)}s. Drag an end to change how long it lasts.`;
         for (const side of ['left', 'right']) {

@@ -5,7 +5,7 @@
   const el = HC.el;
   const $ = (id) => document.getElementById(id);
 
-  const prefs = { snap: true, safe: false, photo: 4 };
+  const prefs = { snap: true, follow: true, safe: false, photo: 4 };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('horizoncut-prefs') || '{}')); } catch (_) { /* use the defaults */ }
 
   const app = (HC.app = {
@@ -528,6 +528,10 @@
     app.refresh(true);
   }
 
+  const showFollow = () => $('follow').setAttribute('aria-pressed', String(prefs.follow));
+  $('follow').onclick = () => { app.setPref('follow', !prefs.follow); showFollow(); };
+  showFollow();
+
   const actions = {
     undo: () => travel(history.undo()),
     redo: () => travel(history.redo()),
@@ -540,7 +544,9 @@
     },
     delete(closeGap) {
       if (!app.selected) return;
-      M.remove(app.project, app.selected, closeGap === true);
+      const c = M.getClip(app.project, app.selected);
+      const main = c.track === M.mainTrack(app.project).id; // elsewhere, things are timed to the video
+      M.remove(app.project, c.id, closeGap === true || (prefs.follow && main));
       app.selected = null;
       app.commit();
     },

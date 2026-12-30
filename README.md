@@ -2,7 +2,7 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
-**Early beta (0.5.2).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.6).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -16,6 +16,7 @@ There is nothing to install or build. To put it online, turn on GitHub Pages for
 - Home screen with your projects, sizes for YouTube, X, TikTok and Instagram, and one-click effects
 - Import video, music and photos by button or drag and drop
 - Timeline with as many video and audio tracks as you like, thumbnails and waveforms
+- Drag a clip's edges to make it shorter or longer; the clips after it move along (or not: "Move together" turns that off)
 - Move, trim, split, duplicate and delete, with snapping, undo and redo
 - Text with six starting styles, plus outline, box and shadow
 - Drag and resize clips directly on the picture

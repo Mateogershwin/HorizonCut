@@ -182,8 +182,59 @@
     c.dur = Math.max(MIN_DUR, Math.min(t, maxEnd(p, c)) - c.start);
   }
 
+  /** After a clip's end moves: later clips on the track follow, or are only pushed if they are in the way. */
+  function settle(p, c, oldEnd, follow) {
+    const later = p.clips.filter((o) => o.track === c.track && o.id !== c.id && o.start >= oldEnd - EPS);
+    if (!later.length) return;
+    const first = Math.min(...later.map((o) => o.start));
+    const shift = follow ? clipEnd(c) - oldEnd : Math.max(0, clipEnd(c) - first);
+    for (const o of later) o.start = Math.max(0, o.start + shift);
+  }
+
+  /** Moves a clip to `start` on its own track, taking every later clip with it.
+   *  Dragged back past the middle of an earlier clip, it swaps in before it. */
+  function moveWithLater(p, id, start) {
+    const c = getClip(p, id);
+    const others = onTrack(p, c.track).filter((o) => o !== c);
+    const before = others.filter((o) => o.start < c.start), later = others.filter((o) => o.start >= c.start);
+    const swap = before.findIndex((o) => start < o.start + o.dur / 2);
+    if (swap >= 0) {
+      const at = before[swap].start;
+      for (const o of before.slice(swap)) o.start += c.dur;
+      const end = clipEnd(before[before.length - 1]);
+      const push = later.length ? Math.max(0, end - later[0].start) : 0;
+      for (const o of later) o.start += push;
+      c.start = at;
+      return;
+    }
+    const floor = before.length ? clipEnd(before[before.length - 1]) : 0;
+    const shift = Math.max(floor, start) - c.start;
+    c.start += shift;
+    for (const o of later) o.start += shift;
+  }
+
+  /** Drags a clip's right edge to `t`. A video can go past its footage: it holds the last frame. */
+  const stretchEnd = (p, id, t, follow) => setLength(p, id, t - getClip(p, id).start, follow);
+
+  /** Drags a clip's left edge to `t`. With no room on the left it still grows, and the rest moves along. */
+  function stretchStart(p, id, t, follow) {
+    const c = getClip(p, id);
+    trimStart(p, id, t);
+    let extra = c.start - t;
+    if (!follow || extra < EPS) return;
+    if (isTimed(c)) {
+      extra = Math.min(extra, c.in / c.speed);
+      c.in -= extra * c.speed;
+    }
+    if (extra < EPS) return;
+    const oldEnd = clipEnd(c);
+    c.dur += extra;
+    for (const at of Object.values(c.fxAt || {})) at.from += extra;
+    settle(p, c, oldEnd, true);
+  }
+
   /** Keeps the same footage and changes its length. Later clips on the track move to suit. */
-  function setSpeed(p, id, speed) {
+  function setSpeed(p, id, speed, follow = true) {
     const c = getClip(p, id);
     const oldEnd = clipEnd(c);
     c.dur = Math.max(MIN_DUR, (c.dur * c.speed) / speed);
@@ -192,23 +243,17 @@
       at.len *= c.speed / speed;
     }
     c.speed = speed;
-    const shift = clipEnd(c) - oldEnd;
-    for (const o of p.clips) {
-      if (o.track === c.track && o.id !== id && o.start >= oldEnd - EPS) o.start = Math.max(0, o.start + shift);
-    }
+    settle(p, c, oldEnd, follow);
   }
 
   /** Makes a clip longer or shorter and moves later clips to suit.
    *  A video asked to outlast its footage holds its last frame; sound can't. */
-  function setLength(p, id, dur) {
+  function setLength(p, id, dur, follow = true) {
     const c = getClip(p, id);
     const oldEnd = clipEnd(c);
     if (c.kind === 'audio') dur = Math.min(dur, (getMedia(p, c.mediaId).duration - c.in) / c.speed);
     c.dur = Math.max(MIN_DUR, dur);
-    const shift = clipEnd(c) - oldEnd;
-    for (const o of p.clips) {
-      if (o.track === c.track && o.id !== id && o.start >= oldEnd - EPS) o.start = Math.max(0, o.start + shift);
-    }
+    settle(p, c, oldEnd, follow);
   }
 
   /** When an effect runs, as [from, to] in seconds from the clip's start. */
@@ -426,7 +471,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;
