@@ -1,4 +1,4 @@
-/* Horizon-cut: ties the parts together. */
+/* HorizonCut: ties the parts together. */
 (function (HC) {
   'use strict';
   const M = HC.model;
@@ -461,7 +461,7 @@
       doneUrl = URL.createObjectURL(r.blob);
       const a = $('ex-link');
       a.href = doneUrl;
-      a.download = (app.project.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'horizon-cut') + '.mp4';
+      a.download = (app.project.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'HorizonCut') + '.mp4';
       const names = { avc: 'H.264', vp9: 'VP9', av1: 'AV1', aac: 'AAC', opus: 'Opus' };
       const plain = r.codec === 'avc' && (!r.audioCodec || r.audioCodec === 'aac');
       $('ex-info').textContent =

@@ -1,4 +1,4 @@
-/* Horizon-cut: draws one frame of the project. Preview and export both use this,
+/* HorizonCut: draws one frame of the project. Preview and export both use this,
  * so what you see is what gets exported. */
 (function (HC) {
   'use strict';

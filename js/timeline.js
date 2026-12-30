@@ -1,4 +1,4 @@
-/* Horizon-cut: the timeline. Draws tracks and clips, and handles moving, trimming and scrubbing. */
+/* HorizonCut: the timeline. Draws tracks and clips, and handles moving, trimming and scrubbing. */
 (function (HC) {
   'use strict';
   const M = HC.model;

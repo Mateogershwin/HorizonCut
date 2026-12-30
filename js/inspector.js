@@ -1,4 +1,4 @@
-/* Horizon-cut: the settings panel for the selected clip (or the project when nothing is selected). */
+/* HorizonCut: the settings panel for the selected clip (or the project when nothing is selected). */
 (function (HC) {
   'use strict';
   const M = HC.model;

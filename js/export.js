@@ -1,4 +1,4 @@
-/* Horizon-cut: export to MP4. Renders frame by frame with WebCodecs, so a slow computer
+/* HorizonCut: export to MP4. Renders frame by frame with WebCodecs, so a slow computer
  * takes longer but never drops frames. */
 (function (HC) {
   'use strict';

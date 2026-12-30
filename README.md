@@ -1,4 +1,4 @@
-# Horizon-cut
+# HorizonCut
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
@@ -53,4 +53,4 @@ python3 tests/e2e.py     # drives Chrome and checks an exported video (needs pla
 
 ## Licence
 
-MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT. Horizon-cut is not connected to CapCut or ByteDance.
+MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT. HorizonCut is not connected to CapCut or ByteDance.

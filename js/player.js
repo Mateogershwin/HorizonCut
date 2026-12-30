@@ -1,4 +1,4 @@
-/* Horizon-cut: preview playback. Each video/audio clip near the playhead gets its own
+/* HorizonCut: preview playback. Each video/audio clip near the playhead gets its own
  * media element; a shared clock keeps them lined up. */
 (function (HC) {
   'use strict';

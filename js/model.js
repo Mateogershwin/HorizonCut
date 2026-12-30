@@ -1,4 +1,4 @@
-/* Horizon-cut: project model.
+/* HorizonCut: project model.
  * Pure data and timeline maths. No DOM in here, so it can be tested in Node. */
 (function (root) {
   'use strict';

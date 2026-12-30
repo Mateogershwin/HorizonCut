@@ -1,4 +1,4 @@
-/* Horizon-cut: importing files, thumbnails, waveforms, and saving to the browser (IndexedDB). */
+/* HorizonCut: importing files, thumbnails, waveforms, and saving to the browser (IndexedDB). */
 (function (HC) {
   'use strict';
   const THUMB_H = 48;
