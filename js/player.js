@@ -31,13 +31,39 @@
     }
 
     draw() {
-      HC.render.draw(this.ctx, this.project(), this.t, (c) => {
+      HC.render.draw(this.ctx, this.project(), this.shownTime(), (c) => {
         const s = HC.media.store.get(c.mediaId);
         if (!s) return null;
         if (c.kind === 'image') return s.img;
         const e = this.els.get(c.id);
-        return e && e.el.readyState >= 2 ? e.el : null;
+        if (e && e.el.readyState >= 2 && !e.el.seeking) {
+          this.keep(e);
+          return e.el;
+        }
+        // Still loading or jumping: show the last good frame, or a thumbnail, never nothing.
+        if (e && e.held) return e.held;
+        if (!s.thumbs || !s.thumbs.length) return null;
+        const at = M.sourceTime(c, this.t) / M.getMedia(this.project(), c.mediaId).duration;
+        return s.thumbs[Math.min(s.thumbs.length - 1, Math.max(0, Math.floor(at * s.thumbs.length)))];
       }, (c, src) => this.mask(c, src));
+    }
+
+    /** At the very end, stay on the last frame instead of going blank. */
+    shownTime() {
+      const end = M.duration(this.project());
+      return end && this.t >= end - 0.001 ? Math.max(0, end - 0.002) : this.t;
+    }
+
+    keep(e) {
+      const v = e.el;
+      if (e.heldAt === v.currentTime) return;
+      const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+      const w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+      if (!w || !h) return;
+      e.held = e.held || document.createElement('canvas');
+      if (e.held.width !== w || e.held.height !== h) { e.held.width = w; e.held.height = h; }
+      e.held.getContext('2d').drawImage(v, 0, 0, w, h);
+      e.heldAt = v.currentTime;
     }
 
     /** The latest person mask for a clip. Asks for a newer one in the background when needed. */
@@ -45,7 +71,7 @@
       let m = this.masks.get(c.id);
       if (!m) this.masks.set(c.id, (m = { canvas: null, at: null, busy: false }));
       const at = c.kind === 'image' ? 0 : src.currentTime;
-      if (!m.busy && m.at !== at && !src.seeking) {
+      if (at !== undefined && !m.busy && m.at !== at) {
         m.busy = true;
         HC.ai.person(src).then((canvas) => {
           m.canvas = canvas;
@@ -68,7 +94,15 @@
       this.clock0 = performance.now();
     }
 
-    play() {
+    /** Plays one stretch, to show off a new animation or transition. */
+    playPart(from, to) {
+      this.pause();
+      this.seek(from);
+      this.play(to);
+    }
+
+    play(until = null) {
+      this.until = until;
       const end = M.duration(this.project());
       if (!end || this.playing) return;
       if (!this.audio) {
@@ -84,6 +118,10 @@
         if (!this.playing) return;
         this.t = this.t0 + (performance.now() - this.clock0) / 1000;
         const stop = M.duration(this.project());
+        if (this.until !== null && this.t >= this.until) {
+          this.pause();
+          return;
+        }
         if (this.t >= stop) {
           this.t = stop;
           this.pause();
@@ -140,12 +178,13 @@
 
     sync() {
       const p = this.project();
-      const t = this.t;
+      const t = this.shownTime();
       const off = new Set(p.tracks.filter((k) => k.off).map((k) => k.id));
       const wanted = new Set();
       for (const c of p.clips) {
         if (!M.isTimed(c) || off.has(c.track) || !HC.media.store.has(c.mediaId)) continue;
-        const end = M.clipEnd(c);
+        const cutAt = M.clipEnd(c);
+        const end = cutAt + (c.kind === 'video' ? M.tail(p, c) : 0); // still showing during a transition
         if (t < c.start - 2 || t > end + 0.25) continue;
         wanted.add(c.id);
         const { el, gain } = this.ensure(c);
@@ -154,7 +193,7 @@
         const last = M.getMedia(p, c.mediaId).duration - 0.02;
         const src = Math.min(active ? M.sourceTime(c, t) : c.in, last);
         if (this.playing && active && src < last) {
-          if (gain) gain.gain.value = M.gainAt(c, t);
+          if (gain) gain.gain.value = t < cutAt ? M.gainAt(c, t) : 0;
           if (el.paused) {
             if (Math.abs(el.currentTime - src) > 0.05) el.currentTime = src;
             el.play().catch(() => {});

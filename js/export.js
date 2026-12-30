@@ -142,6 +142,7 @@
       const shown = new Set(p.tracks.filter((t) => t.type === 'visual' && !t.off).map((t) => t.id));
       const cutouts = p.clips.filter((c) => c.mediaId && shown.has(c.track) && HC.fx.needsPerson(c));
       const masks = new Map();
+      const lasts = new Map(p.clips.map((c) => [c.id, M.clipEnd(c) + M.tail(p, c)])); // with transitions
       const videos = p.clips.filter((c) => c.kind === 'video' && shown.has(c.track));
 
       for (let i = 0; i < frames; i++) {
@@ -149,8 +150,8 @@
         if (failed) throw failed;
         const t = i / fps;
         await Promise.all(videos.map(async (c) => {
-          if (t < c.start - 1e-6 || t >= M.clipEnd(c) - 1e-6) {
-            if (els.has(c.id) && t >= M.clipEnd(c)) release(c.id);
+          if (t < c.start - 1e-6 || t >= lasts.get(c.id) - 1e-6) {
+            if (els.has(c.id) && t >= lasts.get(c.id)) release(c.id);
             return;
           }
           let el = els.get(c.id);
@@ -168,7 +169,7 @@
         }));
         const source = (c) => (c.kind === 'image' ? HC.media.store.get(c.mediaId).img : els.get(c.id));
         for (const c of cutouts) {
-          if (t < c.start - 1e-6 || t >= M.clipEnd(c) - 1e-6) masks.delete(c.id);
+          if (t < c.start - 1e-6 || t >= lasts.get(c.id) - 1e-6) masks.delete(c.id);
           else if (c.kind === 'video' || !masks.has(c.id)) masks.set(c.id, await HC.ai.person(source(c)));
         }
         HC.render.draw(ctx, p, t, source, (c) => masks.get(c.id));

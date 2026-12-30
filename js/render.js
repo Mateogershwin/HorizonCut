@@ -84,6 +84,7 @@
   /** Size before the clip's own scale, in project pixels. */
   function layout(p, clip) {
     if (clip.kind === 'text') return textLayout(p, clip);
+    if (clip.kind === 'sticker') return { w: HC.stickers.SIZE, h: HC.stickers.SIZE };
     const [W, H] = M.size(p);
     const m = M.getMedia(p, clip.mediaId);
     const w = m.w * (1 - clip.crop.l - clip.crop.r), h = m.h * (1 - clip.crop.t - clip.crop.b);
@@ -97,25 +98,6 @@
     const [W, H] = M.size(p);
     const l = layout(p, clip);
     return { cx: W / 2 + clip.x * W, cy: H / 2 + clip.y * H, w: l.w * clip.scale, h: l.h * clip.scale, rot: clip.rotation };
-  }
-
-  const ease = (x) => 1 - Math.pow(1 - x, 3);
-
-  function animate(clip, t) {
-    const d = Math.min(clip.animDur, clip.dur / 2);
-    const a = { alpha: 1, dx: 0, dy: 0, scale: 1 };
-    const apply = (name, k) => {
-      // k runs from 0 (gone) to 1 (settled)
-      if (name === 'none' || k >= 1) return;
-      const e = ease(Math.max(0, k));
-      a.alpha *= e;
-      if (name === 'slide') a.dy += (1 - e) * 0.15;
-      if (name === 'side') a.dx -= (1 - e) * 0.25;
-      if (name === 'zoom') a.scale *= 0.6 + 0.4 * e;
-    };
-    apply(clip.animIn, (t - clip.start) / d);
-    apply(clip.animOut, (M.clipEnd(clip) - t) / d);
-    return a;
   }
 
   /**
@@ -140,37 +122,63 @@
       if (track.type !== 'visual' || track.off) continue;
       const clip = at(track);
       if (!clip) continue;
-      const src = clip.kind === 'text' ? null : source(clip);
-      if (clip.kind !== 'text' && !src) continue;
-
-      const b = box(p, clip);
-      const a = animate(clip, t);
-      const fx = clip.mediaId ? HC.fx.active(clip) : [];
-      const move = { dx: 0, dy: 0, rot: 0, scale: 1 };
-      for (const [e, amt] of fx) if (e.move) e.move(move, amt, t - clip.start, clip.dur);
-      ctx.save();
-      ctx.globalAlpha = clip.opacity * a.alpha;
-      ctx.translate(b.cx + (a.dx + move.dx) * W, b.cy + (a.dy + move.dy) * H);
-      ctx.rotate((b.rot * Math.PI) / 180);
-      const z = clip.scale * a.scale;
-      ctx.scale(z, z);
-      const f = [];
-      if (clip.brightness !== 1) f.push(`brightness(${clip.brightness})`);
-      if (clip.contrast !== 1) f.push(`contrast(${clip.contrast})`);
-      if (clip.saturation !== 1) f.push(`saturate(${clip.saturation})`);
-      if (clip.warmth > 0) f.push(`sepia(${clip.warmth})`);
-      if (clip.blur > 0) f.push(`blur(${clip.blur * k}px)`); // filters ignore the transform
-      if (f.length) ctx.filter = f.join(' ');
-      const l = layout(p, clip);
-      if (clip.kind === 'text') drawText(ctx, clip.text, l, k * clip.scale);
-      else drawPicture(ctx, p, clip, src, l, k, t, fx, move, maskOf);
-      ctx.restore();
+      const tr = M.transOf(p, clip);
+      const style = tr && HC.motion.trans[tr.type];
+      if (!style || t >= clip.start + tr.dur) {
+        drawClip(ctx, p, clip, t, k, source, maskOf, null);
+        continue;
+      }
+      const r = style.f(Math.max(0, (t - clip.start) / tr.dur));
+      const both = [[tr.prev, r.a], [clip, r.b]];
+      if (r.top === 'a') both.reverse();
+      for (const [c, mod] of both) if (mod) drawClip(ctx, p, c, t, k, source, maskOf, mod);
+      if (r.over) {
+        ctx.globalAlpha = Math.min(1, Math.max(0, r.over[1]));
+        ctx.fillStyle = r.over[0];
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
+  /** @param mod what a transition is doing to this clip, or null */
+  function drawClip(ctx, p, clip, t, k, source, maskOf, mod) {
+    const [W, H] = M.size(p);
+    const src = clip.mediaId ? source(clip) : null;
+    if (clip.mediaId && !src) return;
+    const l = layout(p, clip), b = box(p, clip);
+    const fx = clip.mediaId ? HC.fx.active(clip) : [];
+    const move = { dx: 0, dy: 0, rot: 0, scale: 1 };
+    for (const [e, amt] of fx) if (e.move) e.move(move, amt, t - clip.start, clip.dur);
+    const own = HC.motion.forClip(clip, t, !!mod, !!mod);
+
+    ctx.save();
+    let blur = clip.blur || 0;
+    if (mod) {
+      ctx.translate(W / 2, H / 2);
+      blur += HC.motion.apply(ctx, HC.motion.full(mod), W, H, W, H);
+      ctx.translate(-W / 2, -H / 2);
+    }
+    ctx.globalAlpha *= clip.opacity;
+    ctx.translate(b.cx + (own.dx + move.dx) * W, b.cy + (own.dy + move.dy) * H);
+    ctx.rotate((b.rot * Math.PI) / 180);
+    blur += HC.motion.apply(ctx, { ...own, dx: 0, dy: 0 }, W, H, b.w, b.h);
+    ctx.scale(clip.scale, clip.scale);
+    const f = [];
+    if (clip.brightness !== 1) f.push(`brightness(${clip.brightness})`);
+    if (clip.contrast !== 1) f.push(`contrast(${clip.contrast})`);
+    if (clip.saturation !== 1) f.push(`saturate(${clip.saturation})`);
+    if (clip.warmth > 0) f.push(`sepia(${clip.warmth})`);
+    if (blur > 0.3) f.push(`blur(${(blur * k).toFixed(2)}px)`); // filters ignore the transform
+    if (f.length) ctx.filter = f.join(' ');
+    if (clip.kind === 'text') drawText(ctx, clip.text, l, k * clip.scale, (t - clip.start) / clip.dur);
+    else if (clip.kind === 'sticker') HC.stickers.draw(ctx, clip.sticker, l.w, k * clip.scale);
+    else drawPicture(ctx, p, clip, src, l, k, t, fx, move, maskOf);
+    ctx.restore();
+  }
+
   function drawPicture(ctx, p, clip, src, l, k, t, fx, move, maskOf) {
-    const m = M.getMedia(p, clip.mediaId);
-    const sw = src.videoWidth || src.naturalWidth || m.w, sh = src.videoHeight || src.naturalHeight || m.h;
+    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
     const c = clip.crop;
     const cut = [c.l, c.t, 1 - c.l - c.r, 1 - c.t - c.b];
     if (framed(p, clip) && !clip.fx.airemove) {
@@ -201,7 +209,7 @@
     ctx.drawImage(done, -l.w / 2, -l.h / 2, l.w, l.h);
   }
 
-  function drawText(ctx, t, l, k) {
+  function drawText(ctx, t, l, k, progress) {
     if (t.box) {
       ctx.fillStyle = t.boxColor;
       ctx.beginPath();
@@ -212,7 +220,34 @@
     ctx.textBaseline = 'middle';
     ctx.textAlign = t.align;
     ctx.lineJoin = 'round';
+    /** Word-by-word styles: colour the current word, box it, or show words as they come. */
+    function eachWord(line, y) {
+      const full = ctx.measureText(line).width;
+      let left = x - (t.align === 'center' ? full / 2 : t.align === 'right' ? full : 0);
+      ctx.textAlign = 'left';
+      for (const w of line.split(' ')) {
+        const width = ctx.measureText(w).width, on = word === now;
+        if (t.words === 'box' && on) {
+          ctx.fillStyle = t.accent;
+          ctx.beginPath();
+          ctx.roundRect(left - l.px * 0.12, y - l.px * 0.58, width + l.px * 0.24, l.px * 1.12, l.px * 0.14);
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+        }
+        if (t.words !== 'reveal' || word <= now) {
+          if (t.words === 'reveal' && t.outline > 0) ctx.strokeText(w, left, y);
+          ctx.fillStyle = on && t.words !== 'box' ? t.accent : t.color;
+          ctx.fillText(w, left, y);
+        }
+        left += ctx.measureText(w + ' ').width;
+        word++;
+      }
+      ctx.textAlign = t.align;
+    }
     const x = t.align === 'left' ? -l.w / 2 + l.pad : t.align === 'right' ? l.w / 2 - l.pad : 0;
+    const total = l.lines.reduce((n, s) => n + s.split(' ').length, 0);
+    const now = Math.min(total - 1, Math.floor(Math.max(0, progress) * total));
+    let word = 0;
     l.lines.forEach((line, i) => {
       const y = (i - (l.lines.length - 1) / 2) * l.lh;
       if (t.shadow && !t.box) {
@@ -220,14 +255,15 @@
         ctx.shadowBlur = l.px * 0.12 * k;
         ctx.shadowOffsetY = l.px * 0.04 * k;
       }
-      if (t.outline > 0) {
-        ctx.strokeStyle = t.outlineColor;
-        ctx.lineWidth = (t.outline * l.px) / 50;
+      ctx.strokeStyle = t.outlineColor;
+      ctx.lineWidth = (t.outline * l.px) / 50;
+      if (t.outline > 0 && t.words !== 'reveal') {
         ctx.strokeText(line, x, y);
         ctx.shadowColor = 'transparent';
       }
       ctx.fillStyle = t.color;
-      ctx.fillText(line, x, y);
+      if (t.words === 'none') ctx.fillText(line, x, y);
+      else eachWord(line, y);
       ctx.shadowColor = 'transparent';
     });
   }

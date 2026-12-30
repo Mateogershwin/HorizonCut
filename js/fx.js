@@ -342,28 +342,36 @@
 
   /* ---------- Tiles, used on the home screen and in the editor ---------- */
   const tiles = new Set();
+  const painters = new WeakMap();
   const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const run = (c, t) => { const p = painters.get(c); p.paint(c.getContext('2d'), t === undefined ? p.pose : t); };
   const seen = new IntersectionObserver((list) => {
-    for (const i of list) i.isIntersecting ? tiles.add(i.target) : tiles.delete(i.target);
+    for (const i of list) {
+      if (i.isIntersecting) { run(i.target); tiles.add(i.target); } else tiles.delete(i.target);
+    }
   });
-  function tile(id, onClick) {
+  /** A button with a small moving picture. `pose` is the moment to show when motion is off. */
+  function pictureTile(name, paint, onClick, pose = 0.9) {
     const b = HC.el('button', 'fx-tile');
     const c = HC.el('canvas');
     c.width = 192;
     c.height = 108;
-    c.dataset.fx = id;
-    b.dataset.fx = id;
-    b.append(c, HC.el('span', '', byId[id].name));
+    painters.set(c, { paint, pose });
+    b.append(c, HC.el('span', '', name));
     b.onclick = onClick;
-    preview(c.getContext('2d'), id, 0.9);
     seen.observe(c);
+    return b;
+  }
+  function tile(id, onClick) {
+    const b = pictureTile(byId[id].name, (g, t) => preview(g, id, t), onClick);
+    b.dataset.fx = id;
     return b;
   }
   setInterval(() => {
     if (still.matches || document.hidden || document.body.classList.contains('playing') || document.querySelector('dialog[open]')) return;
     const t = performance.now() / 1000;
-    for (const c of tiles) preview(c.getContext('2d'), c.dataset.fx, t);
-  }, 90);
+    for (const c of tiles) if (c.isConnected) run(c, t); else tiles.delete(c);
+  }, 70);
 
-  HC.fx = { LIST, GROUPS: ['AI', 'Blur', 'Style', 'Motion'], byId, active, needsPerson, process, tile, DEFAULT: 0.5 };
+  HC.fx = { LIST, GROUPS: ['AI', 'Blur', 'Style', 'Motion'], byId, active, needsPerson, process, tile, pictureTile, samplePicture, DEFAULT: 0.5 };
 })(globalThis.HC);

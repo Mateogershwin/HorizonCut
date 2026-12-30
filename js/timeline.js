@@ -80,7 +80,7 @@
       e.preventDefault();
       const go = (ev) => {
         let t = this.timeAt(ev.clientX);
-        if (!ev.altKey) {
+        if (!ev.altKey && this.app.prefs.snap) {
           const s = M.snap(this.app.project, t, SNAP_PX / 2 / this.zoom);
           if (s !== null) t = s;
         }
@@ -119,7 +119,7 @@
         if (!c) return;
         Object.assign(c, JSON.parse(JSON.stringify(orig)));
         const dt = (ev.clientX - x0) / this.zoom;
-        const tol = ev.altKey ? -1 : SNAP_PX / this.zoom;
+        const tol = ev.altKey || !app.prefs.snap ? -1 : SNAP_PX / this.zoom;
         const head = [app.player.t];
         let line = null;
         if (mode === 'move') {
@@ -143,6 +143,11 @@
       }, () => {
         this.showSnap(null);
         if (moved) app.commit();
+        else if (mode === 'move') {
+          // A click also brings the clip into view, so changes to it can be seen.
+          const t = this.timeAt(x0);
+          if (app.player.t < clip.start || app.player.t >= M.clipEnd(clip)) app.player.seek(Math.min(t, M.clipEnd(clip) - 0.05));
+        }
       });
     }
 
@@ -178,10 +183,22 @@
         return h;
       }));
 
+      const cuts = M.cuts(p);
       tracks.replaceChildren(...p.tracks.map((t) => {
         const row = el('div', 'row ' + t.type + (t.off ? ' off' : ''));
         row.dataset.track = t.id;
         for (const c of M.onTrack(p, t.id)) row.append(this.clipEl(p, c));
+        for (const c of cuts) {
+          if (c.track !== t.id || c.dur * this.zoom < 44) continue;
+          const tr = M.transOf(p, c);
+          const b = el('button', 'cut' + (tr ? ' on' : ''));
+          b.style.left = this.x(c.start) + 'px';
+          b.title = tr ? 'Change this transition' : 'Add a transition';
+          b.setAttribute('aria-label', b.title);
+          b.addEventListener('pointerdown', (e) => e.stopPropagation());
+          b.onclick = () => { this.app.select(c.id); this.app.player.seek(c.start); this.app.openTab('transitions'); };
+          row.append(b);
+        }
         return row;
       }));
       this.drawRuler();
@@ -196,7 +213,7 @@
       n.style.width = w + 'px';
       const media = c.mediaId && M.getMedia(p, c.mediaId);
       if (media && w > 12) this.paint(n, c, media, w);
-      const label = c.kind === 'text' ? c.text.value.replace(/\s+/g, ' ') : media.name;
+      const label = c.kind === 'text' ? c.text.value.replace(/\s+/g, ' ') : c.kind === 'sticker' ? c.sticker.id : media.name;
       n.append(el('span', 'clip-label', (c.speed !== 1 ? c.speed + '× ' : '') + label));
       n.title = label;
       for (const side of ['left', 'right']) {

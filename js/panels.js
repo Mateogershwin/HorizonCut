@@ -1,0 +1,447 @@
+/* HorizonCut: the sidebar's panels, apart from Media. */
+(function (HC) {
+  'use strict';
+  const M = HC.model;
+  const el = HC.el;
+  const $ = (id) => document.getElementById(id);
+  const pct = (v) => Math.round(v * 100) + '%';
+  const sec = (v) => v.toFixed(1) + 's';
+
+  /** A searchable, filterable grid of moving tiles. */
+  class Library {
+    constructor(root, items, { paint, pose, pick, noun }) {
+      this.items = items;
+      this.cat = 'All';
+      this.box = el('input', 'search');
+      Object.assign(this.box, { type: 'search', placeholder: `Search ${items.length} ${noun}` });
+      this.box.setAttribute('aria-label', `Search ${noun}`);
+      this.box.oninput = () => this.filter();
+      this.cats = el('div', 'chips');
+      for (const c of ['All', ...new Set(items.map((i) => i.cat))]) {
+        const b = el('button', '', c);
+        b.onclick = () => { this.cat = c; this.filter(); };
+        this.cats.append(b);
+      }
+      this.none = el('p', 'hint', 'Nothing matches. Try another word, like zoom or shake.');
+      this.grid = el('div', 'fx-grid');
+      this.tiles = new Map(items.map((i) => {
+        const t = HC.fx.pictureTile(i.name, paint(i), () => pick(i.id), pose);
+        t.dataset.item = i.id;
+        return [i.id, t];
+      }));
+      const clear = el('button', 'fx-tile none', 'None');
+      clear.onclick = () => pick('none');
+      this.tiles.set('none', clear);
+      this.grid.append(clear, ...items.map((i) => this.tiles.get(i.id)));
+      root.append(this.box, this.cats, this.none, this.grid);
+      this.filter();
+    }
+    filter() {
+      const words = this.box.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let n = 0;
+      for (const i of this.items) {
+        const ok = (this.cat === 'All' || i.cat === this.cat) && words.every((w) => i.find.includes(w));
+        this.tiles.get(i.id).hidden = !ok;
+        if (ok) n++;
+      }
+      this.none.hidden = n > 0;
+      for (const b of this.cats.children) b.setAttribute('aria-pressed', String(b.textContent === this.cat));
+    }
+    mark(id) {
+      for (const [k, t] of this.tiles) t.setAttribute('aria-pressed', String(k === (id || 'none')));
+    }
+  }
+
+  /** A panel that needs something to work on; shows `empty` when there is nothing. */
+  class Panel extends HC.Controls {
+    constructor(app, id, target, empty, build) {
+      const root = $('panel-' + id);
+      const body = el('div');
+      super(app, body, target);
+      this.hint = el('p', 'hint', empty);
+      root.append(this.hint, body);
+      this.build = build;
+      this.host = root;
+    }
+    render() {
+      if (this.host.hidden) return;
+      if (this.build) { const b = this.build; this.build = null; b(this); } // first time it is opened
+      const has = !!this.c;
+      this.hint.hidden = has;
+      this.root.hidden = !has;
+      if (has) for (const u of this.updaters) u();
+    }
+  }
+
+  HC.buildPanels = (app) => {
+    const player = app.player;
+    const visual = () => app.target((c) => c.kind !== 'audio');
+    const clipHint = 'Click a clip on the timeline first.';
+
+    /* ---------- Animation ---------- */
+    const animation = new Panel(app, 'animation', visual, clipHint, (p) => {
+      let mode = 'animIn';
+      const tabs = el('div', 'segments');
+      for (const [k, name] of [['animIn', 'In'], ['animOut', 'Out'], ['animLoop', 'Whole clip']]) {
+        const b = el('button', '', name);
+        b.dataset.mode = k;
+        b.onclick = () => { mode = k; p.render(); };
+        tabs.append(b);
+      }
+      p.root.append(tabs);
+      const lengths = el('div'), power = el('div');
+      p.slider(lengths, 'Length', 0.1, 3, 0.1, ...p.num('animDur'), sec, 0.6);
+      p.slider(power, 'Strength', 0.05, 1, 0.05, ...p.num('animPower'), pct, 0.5);
+      p.root.append(lengths, power);
+      const libs = {};
+      const pick = (k) => (id) => {
+        const c = p.c;
+        app.selected = c.id;
+        c[k] = id;
+        app.commit();
+        if (id === 'none') return;
+        const end = M.clipEnd(c);
+        if (k === 'animIn') player.playPart(c.start, Math.min(end, c.start + c.animDur + 0.5));
+        else if (k === 'animOut') player.playPart(Math.max(c.start, end - c.animDur - 0.5), end - 0.02);
+        else player.playPart(c.start, Math.min(end, c.start + 3));
+      };
+      const holders = {};
+      for (const k of ['animIn', 'animOut', 'animLoop']) p.root.append((holders[k] = el('div')));
+      const make = {
+        animIn: () => new Library(holders.animIn, HC.motion.ANIMS, { paint: HC.motion.paint.in, pose: 0.35, pick: pick('animIn'), noun: 'animations' }),
+        animOut: () => new Library(holders.animOut, HC.motion.ANIMS, { paint: HC.motion.paint.out, pose: 1.1, pick: pick('animOut'), noun: 'animations' }),
+        animLoop: () => new Library(holders.animLoop, HC.motion.LOOPS, { paint: HC.motion.paint.loop, pose: 0.4, pick: pick('animLoop'), noun: 'moves' }),
+      };
+      p.updaters.push(() => {
+        libs[mode] = libs[mode] || make[mode]();
+        for (const k of Object.keys(holders)) holders[k].hidden = k !== mode;
+        for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+        lengths.hidden = mode === 'animLoop';
+        power.hidden = mode !== 'animLoop';
+        libs[mode].mark(p.c[mode]);
+      });
+    });
+
+    /* ---------- Transitions ---------- */
+    /** The clip that starts at the chosen cut. */
+    const cut = () => {
+      const pr = app.project, all = M.cuts(pr);
+      const sel = app.selected && M.getClip(pr, app.selected);
+      if (sel && all.includes(sel)) return sel;
+      const next = sel && M.after(pr, sel);
+      if (next && all.includes(next)) return next;
+      return all.sort((a, b) => Math.abs(a.start - player.t) - Math.abs(b.start - player.t))[0] || null;
+    };
+    const transitions = new Panel(app, 'transitions', cut, 'Put two clips side by side on the timeline, then pick how one turns into the next.', (p) => {
+      const where = el('p', 'hint');
+      p.root.append(where);
+      p.updaters.push(() => { where.textContent = `At the join at ${HC.time(p.c.start, true)}. Click a square between clips to choose another.`; });
+      const more = el('div');
+      p.slider(more, 'Length', 0.2, 3, 0.1, () => (p.c.trans ? p.c.trans.dur : 0.8), (v) => { if (p.c.trans) p.c.trans.dur = v; }, sec, 0.8);
+      const all = el('button', 'wide', 'Use on every join');
+      all.onclick = () => {
+        const t = p.c.trans;
+        for (const c of M.cuts(app.project)) c.trans = t && { ...t };
+        app.commit();
+      };
+      more.append(all);
+      p.root.append(more);
+      p.updaters.push(() => { more.hidden = !p.c.trans; });
+      const lib = new Library(p.root, HC.motion.TRANS, {
+        paint: HC.motion.paint.trans, pose: 1.05, noun: 'transitions',
+        pick(id) {
+          const c = p.c;
+          c.trans = id === 'none' ? null : { type: id, dur: c.trans ? c.trans.dur : 0.8 };
+          app.commit();
+          if (c.trans) player.playPart(Math.max(0, c.start - 0.5), c.start + c.trans.dur + 0.4);
+        },
+      });
+      p.updaters.push(() => lib.mark(p.c.trans && p.c.trans.type));
+    });
+
+    /* ---------- Adjust ---------- */
+    const LOOK = ['brightness', 'contrast', 'saturation', 'warmth', 'blur'];
+    const adjust = new Panel(app, 'adjust', () => app.fxTarget(), 'Click a video or photo on the timeline first.', (p) => {
+      const looks = el('div', 'looks');
+      for (const [name, v] of Object.entries(HC.render.LOOKS)) {
+        const b = el('button', '', name);
+        b.onclick = () => { Object.assign(p.c, v); app.change(p.c); };
+        p.updaters.push(() => b.setAttribute('aria-pressed', String(Object.keys(v).every((k) => p.c[k] === v[k]))));
+        looks.append(b);
+      }
+      p.root.append(looks);
+      p.slider(p.root, 'Brightness', 0.2, 2, 0.01, ...p.num('brightness'), pct, 1);
+      p.slider(p.root, 'Contrast', 0.2, 2, 0.01, ...p.num('contrast'), pct, 1);
+      p.slider(p.root, 'Colour', 0, 2, 0.01, ...p.num('saturation'), pct, 1);
+      p.slider(p.root, 'Warmth', 0, 1, 0.01, ...p.num('warmth'), pct, 0);
+      p.slider(p.root, 'Blur', 0, 40, 0.5, ...p.num('blur'), (v) => String(v), 0);
+      p.slider(p.root, 'Opacity', 0.05, 1, 0.01, ...p.num('opacity'), pct, 1);
+      const all = el('button', 'wide', 'Use on all clips');
+      all.onclick = () => {
+        const from = p.c;
+        for (const c of app.project.clips) if (c.kind === 'video' || c.kind === 'image') for (const k of LOOK) c[k] = from[k];
+        app.commit();
+      };
+      const reset = el('button', 'wide', 'Reset');
+      reset.onclick = () => { Object.assign(p.c, HC.render.LOOKS.None, { blur: 0, opacity: 1 }); app.change(p.c); };
+      p.root.append(all, reset);
+    });
+
+    /* ---------- Stickers ---------- */
+    {
+      const root = $('panel-stickers');
+      const box = el('input', 'search');
+      Object.assign(box, { type: 'search', placeholder: 'Search stickers' });
+      box.setAttribute('aria-label', 'Search stickers');
+      const grid = el('div', 'stickers');
+      const add = (id, words, color) => {
+        const b = el('button');
+        b.title = SHAPES[id] ? id : words;
+        b.setAttribute('aria-label', 'Add sticker: ' + b.title);
+        const c = el('canvas');
+        c.width = c.height = 96;
+        const g = c.getContext('2d');
+        g.translate(48, 48);
+        HC.stickers.draw(g, { id, color }, 92);
+        b.append(c);
+        b.dataset.find = (id + ' ' + words).toLowerCase();
+        b.onclick = () => app.addSticker(id, color);
+        grid.append(b);
+      };
+      const { SHAPES, EMOJI } = HC.stickers;
+      for (const [id, [, color]] of Object.entries(SHAPES)) add(id, 'shape', color);
+      for (const [id, words] of Object.entries(EMOJI)) add(id, words, '#ffffff');
+      box.oninput = () => { for (const b of grid.children) b.hidden = !b.dataset.find.includes(box.value.trim().toLowerCase()); };
+      root.append(box, grid, el('p', 'hint after', 'Make a sticker move with Animation.'));
+    }
+
+    /* ---------- Music ---------- */
+    {
+      const root = $('panel-music');
+      const audio = new Audio();
+      audio.volume = 0.7;
+      let playing = null; // the button being heard
+      const cache = new Map();
+      const stop = () => { audio.pause(); if (playing) { playing.textContent = '▶'; playing = null; } };
+      audio.onended = stop;
+      HC.stopMusicPreview = stop;
+      const own = el('button', 'wide', 'Import your own music');
+      own.onclick = () => $('file').click();
+      const box = el('input', 'search');
+      Object.assign(box, { type: 'search', placeholder: 'Search music and sounds' });
+      box.setAttribute('aria-label', 'Search music and sounds');
+      root.append(own, el('p', 'hint after', 'These tunes are made by HorizonCut, so you can use them in any video.'), box);
+
+      const list = (title, items, make, add) => {
+        const s = el('section', 'tracks-list');
+        s.append(el('h3', '', title));
+        for (const [name, sub, item] of items) {
+          const row = el('div', 'tune');
+          row.dataset.find = `${name} ${sub}`.toLowerCase();
+          const listen = el('button', 'listen', '▶');
+          listen.setAttribute('aria-label', 'Listen to ' + name);
+          listen.onclick = async () => {
+            const mine = playing === listen;
+            stop();
+            if (mine) return;
+            player.pause();
+            playing = listen;
+            listen.textContent = '…';
+            if (!cache.has(name)) cache.set(name, URL.createObjectURL(await make(item, 16)));
+            if (playing !== listen) return;
+            listen.textContent = '■';
+            audio.src = cache.get(name);
+            audio.play().catch(stop);
+          };
+          const plus = el('button', 'plus', '+');
+          plus.setAttribute('aria-label', 'Add ' + name);
+          plus.onclick = async () => {
+            stop();
+            plus.disabled = true;
+            plus.textContent = '…';
+            try { await add(item); } finally { plus.disabled = false; plus.textContent = '+'; }
+          };
+          const label = el('span');
+          label.append(el('strong', '', name), el('small', '', sub));
+          row.append(listen, label, plus);
+          s.append(row);
+        }
+        root.append(s);
+      };
+      list('Music', HC.music.TUNES.map((t) => [t.name, t.mood, t]), HC.music.tune, async (t) => {
+        const length = M.duration(app.project);
+        const [m] = await app.importFiles([await HC.music.tune(t, Math.min(240, Math.max(20, length)))]);
+        if (m) app.addMusic(m, length);
+      });
+      list('Sounds', HC.music.SOUNDS.map((n) => [n, 'Sound effect', n]), HC.music.sound, async (n) => {
+        const [m] = await app.importFiles([await HC.music.sound(n)]);
+        if (m) app.addFromMedia(m.id);
+      });
+      box.oninput = () => {
+        const q = box.value.trim().toLowerCase();
+        for (const r of root.querySelectorAll('.tune')) r.hidden = !r.dataset.find.includes(q);
+        for (const s of root.querySelectorAll('.tracks-list')) s.hidden = !s.querySelector('.tune:not([hidden])');
+      };
+    }
+
+    /* ---------- Captions ---------- */
+    const STYLES = {
+      Clean: { size: 56, font: 'sans', color: '#ffffff', outline: 6, box: false, words: 'none' },
+      Boxed: { size: 52, font: 'sans', color: '#ffffff', outline: 0, box: true, words: 'none' },
+      Loud: { size: 84, font: 'display', bold: false, color: '#ffe14a', outline: 8, box: false, words: 'none' },
+      'Colour words': { size: 64, font: 'sans', color: '#ffffff', outline: 7, box: false, words: 'karaoke', accent: '#ffd23f' },
+      'Box words': { size: 64, font: 'sans', color: '#ffffff', outline: 5, box: false, words: 'box', accent: '#e8452c' },
+      'One by one': { size: 64, font: 'sans', color: '#ffffff', outline: 7, box: false, words: 'reveal', accent: '#ffffff' },
+    };
+    let style = 'Clean';
+    const dress = (c) => { Object.assign(c.text, { bold: true, shadow: false }, STYLES[style]); c.y = 0.36; };
+    {
+      const root = $('panel-captions');
+      const script = el('textarea');
+      script.rows = 4;
+      script.placeholder = 'Paste or type what is said in your video';
+      script.setAttribute('aria-label', 'Script');
+      const go = el('button', 'wide primary', 'Make captions');
+      go.onclick = () => {
+        const p = app.project, total = M.duration(p);
+        if (!script.value.trim()) { app.toast('Type or paste your words first.'); return; }
+        if (!total) { app.toast('Add a video or some sound first, so there is something to caption.'); return; }
+        let spans = M.speech(p, (id) => (HC.media.store.get(id) || {}).peaks, HC.media.PEAKS_PER_SEC);
+        if (!spans.length) spans = [[0, total]];
+        const [w, h] = M.size(p);
+        M.setCaptions(p, M.fitScript(script.value, spans, h > w ? 24 : 38), dress);
+        app.commit();
+      };
+      const file = el('input');
+      Object.assign(file, { type: 'file', accept: '.srt,.vtt', hidden: true, id: 'srt-file' });
+      file.onchange = async () => {
+        const f = file.files[0];
+        const items = f ? M.parseSrt(await f.text()) : [];
+        file.value = '';
+        if (!items.length) { app.toast('No captions found in that file.'); return; }
+        M.setCaptions(app.project, items, dress);
+        app.commit();
+      };
+      const load = el('button', '', 'Open SRT');
+      load.onclick = () => file.click();
+      const save = el('button', '', 'Save SRT');
+      save.onclick = () => {
+        const a = el('a');
+        a.href = URL.createObjectURL(new Blob([M.toSrt(app.project)], { type: 'text/plain' }));
+        a.download = 'captions.srt';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      const one = el('button', '', 'Add one here');
+      one.onclick = () => {
+        const p = app.project, track = M.captionTrack(p).id;
+        const c = M.newClip('text', { track, dur: 2, caption: true });
+        c.start = M.nearestFree(p, track, player.t, 2);
+        c.text.value = 'New caption';
+        dress(c);
+        p.clips.push(c);
+        app.selected = c.id;
+        app.change(c);
+      };
+      const row = el('div', 'buttons');
+      row.append(one, load, save);
+      const styles = el('div', 'looks');
+      for (const n of Object.keys(STYLES)) {
+        const b = el('button', '', n);
+        b.onclick = () => {
+          style = n;
+          for (const c of M.captions(app.project)) Object.assign(c.text, { bold: true, shadow: false }, STYLES[n]);
+          app.commit();
+        };
+        styles.append(b);
+      }
+      const lines = el('div', 'caption-list');
+      root.append(script, go, el('p', 'hint after', 'Spreads your words over the sound in your video. Fix any timing by dragging the captions on the timeline.'),
+        row, file, el('h3', '', 'Style'), styles, lines);
+      HC.renderCaptions = () => {
+        if (root.hidden) return;
+        const all = M.captions(app.project);
+        save.disabled = !all.length;
+        for (const b of styles.children) b.setAttribute('aria-pressed', String(b.textContent === style));
+        if (lines.contains(document.activeElement)) return;
+        lines.replaceChildren(...all.map((c) => {
+          const r = el('div', 'caption-row');
+          const t = el('button', '', HC.time(c.start, true));
+          t.onclick = () => { app.select(c.id); player.seek(c.start + 0.02); };
+          const i = el('input');
+          i.value = c.text.value;
+          i.setAttribute('aria-label', 'Caption at ' + HC.time(c.start, true));
+          i.oninput = () => { const now = M.getClip(app.project, c.id); if (now) now.text.value = i.value; player.refresh(); };
+          i.onchange = () => { const at = document.activeElement; if (at === i) i.blur(); app.commit(); };
+          r.append(t, i);
+          return r;
+        }));
+      };
+    }
+
+    /* ---------- Settings ---------- */
+    const settings = new Panel(app, 'settings', () => app.project, '', (p) => {
+      p.open = { Shortcuts: false };
+      const s = p.section('Video');
+      p.select(s, 'Size', [
+        ['16:9', 'YouTube, X (16:9)'], ['9:16', 'TikTok, Reels, Shorts (9:16)'], ['4:5', 'Instagram post (4:5)'], ['1:1', 'Square (1:1)'],
+      ], ...p.num('ratio'));
+
+      const f = p.section('Background and frame');
+      const swatches = el('div', 'swatches');
+      const add = (value, name, css) => {
+        const b = el('button', 'swatch', value === 'blur' ? 'Blur' : '');
+        b.style.background = css;
+        b.title = name;
+        b.setAttribute('aria-label', name + ' background');
+        b.onclick = () => {
+          p.c.background = value;
+          if (!p.c.frame && value !== '#000000' && value !== 'blur') p.c.frame = 0.07; // so it can be seen
+          app.commit();
+        };
+        p.updaters.push(() => b.setAttribute('aria-pressed', String(p.c.background === value)));
+        swatches.append(b);
+      };
+      add('#000000', 'Black', '#000');
+      add('#ffffff', 'White', '#fff');
+      add('blur', 'Blurred video', '');
+      for (const [name, c] of Object.entries(HC.render.GRADIENTS)) add('g:' + name, name, `linear-gradient(135deg, ${c})`);
+      f.append(swatches);
+      p.color(f, 'Own colour', () => (p.c.background[0] === '#' ? p.c.background : '#000000'), (v) => { p.c.background = v; });
+      p.slider(f, 'Frame', 0, 0.25, 0.005, ...p.num('frame'), (v) => pct(v * 4), 0);
+      p.slider(f, 'Corners', 0, 0.15, 0.005, ...p.num('corners'), (v) => pct(v / 0.15), 0.04);
+
+      const e = p.section('Editor');
+      const check = (label, key, note) => {
+        const i = el('input');
+        i.type = 'checkbox';
+        i.checked = app.prefs[key];
+        i.onchange = () => { app.setPref(key, i.checked); };
+        const r = el('label', 'check');
+        r.append(i, el('span', '', label));
+        if (note) r.title = note;
+        e.append(r);
+      };
+      check('Snap clips together', 'snap');
+      check('Show where app buttons cover a phone video', 'safe', 'A rough guide for TikTok, Reels and Shorts. It is not exported.');
+      const photo = el('input');
+      Object.assign(photo, { type: 'number', min: 0.5, max: 60, step: 0.5, value: app.prefs.photo });
+      photo.onchange = () => app.setPref('photo', Math.min(60, Math.max(0.5, +photo.value || 4)));
+      p.field(e, 'New photos last (seconds)', photo);
+
+      const k = p.section('Shortcuts');
+      const list = el('dl', 'keys');
+      for (const [key, what] of [
+        ['Space', 'Play or pause'], ['S', 'Split at playhead'], ['Delete', 'Delete clip'],
+        ['Shift Delete', 'Delete and close gap'], ['Ctrl D', 'Duplicate'], ['Ctrl Z', 'Undo'],
+        ['← →', 'One frame'], ['Shift ← →', 'One second'], ['Alt drag', 'Move without snapping'], ['Ctrl scroll', 'Zoom timeline'],
+      ]) list.append(el('dt', '', key), el('dd', '', what));
+      k.append(list);
+    });
+
+    return () => {
+      for (const p of [animation, transitions, adjust, settings]) p.render();
+      HC.renderCaptions();
+    };
+  };
+})(globalThis.HC);

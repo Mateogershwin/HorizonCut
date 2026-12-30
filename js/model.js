@@ -56,7 +56,8 @@
       Object.assign(c, {
         x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, fit: 'contain',
         brightness: 1, contrast: 1, saturation: 1, warmth: 0, blur: 0,
-        animIn: 'none', animOut: 'none', animDur: 0.5,
+        animIn: 'none', animOut: 'none', animDur: 0.6, animLoop: 'none', animPower: 0.5,
+        trans: null, // {type, dur}: how this clip takes over from the one touching its start
         fx: {}, // effect id -> amount 0..1
         crop: { l: 0, t: 0, r: 0, b: 0 }, // share cut from each side
       });
@@ -65,8 +66,9 @@
       c.text = {
         value: 'Your text', size: 90, font: 'sans', bold: true, italic: false,
         color: '#ffffff', align: 'center', outline: 0, outlineColor: '#000000',
-        box: false, boxColor: '#000000', shadow: true,
+        box: false, boxColor: '#000000', shadow: true, words: 'none', accent: '#ffd23f',
       };
+      c.caption = false;
     }
     return Object.assign(c, props);
   }
@@ -107,7 +109,7 @@
 
   /** A track in front of the main one with room at this time; adds one if they are all busy. */
   function trackWithRoom(p, type, start, dur) {
-    let list = p.tracks.filter((t) => t.type === type);
+    let list = p.tracks.filter((t) => t.type === type && !t.captions);
     if (type === 'visual') list = list.slice(0, -1).reverse();
     return list.find((t) => isFree(p, t.id, start, dur)) || addTrack(p, type);
   }
@@ -117,6 +119,7 @@
     if (!c || t < c.start + MIN_DUR || t > clipEnd(c) - MIN_DUR) return null;
     const right = JSON.parse(JSON.stringify(c));
     right.id = uid('c');
+    if (right.trans) right.trans = null;
     right.start = t;
     right.dur = clipEnd(c) - t;
     c.dur = t - c.start;
@@ -195,7 +198,10 @@
   function upgrade(p) {
     const fresh = newProject();
     for (const k of Object.keys(fresh)) if (p[k] === undefined) p[k] = fresh[k];
-    p.clips = p.clips.map((c) => Object.assign(newClip(c.kind), c));
+    p.clips = p.clips.map((c) => {
+      const base = newClip(c.kind);
+      return Object.assign(base, c, c.text && { text: { ...base.text, ...c.text } });
+    });
     return p;
   }
 
@@ -212,6 +218,7 @@
     const c = getClip(p, id);
     const copy = JSON.parse(JSON.stringify(c));
     copy.id = uid('c');
+    if (copy.trans) copy.trans = null;
     copy.start = nearestFree(p, c.track, clipEnd(c), c.dur);
     p.clips.push(copy);
     return copy;
@@ -247,6 +254,116 @@
 
   const sourceTime = (c, t) => c.in + (t - c.start) * c.speed;
 
+  /* ---------- Transitions ---------- */
+  const TOUCH = 0.05;
+  const before = (p, c) => p.clips.find((o) => o.track === c.track && o !== c && Math.abs(clipEnd(o) - c.start) < TOUCH);
+  const after = (p, c) => p.clips.find((o) => o.track === c.track && o !== c && Math.abs(o.start - clipEnd(c)) < TOUCH);
+  /** The transition at the start of this clip, if it still touches the clip before it. */
+  function transOf(p, c) {
+    if (!c.trans) return null;
+    const prev = before(p, c);
+    return prev ? { prev, type: c.trans.type, dur: Math.min(c.trans.dur, c.dur, prev.dur) } : null;
+  }
+  /** How long a clip stays on screen after its end, while the next one takes over. */
+  function tail(p, c) {
+    const next = after(p, c);
+    const tr = next && transOf(p, next);
+    return tr ? tr.dur : 0;
+  }
+  /** Clips that touch the one before them: the places a transition can go. */
+  const cuts = (p) => p.clips.filter((c) => c.kind !== 'audio' && !c.caption && before(p, c));
+
+  /* ---------- Captions ---------- */
+  const captions = (p) => p.clips.filter((c) => c.caption).sort((a, b) => a.start - b.start);
+  function captionTrack(p) {
+    let t = p.tracks.find((k) => k.captions);
+    if (!t) {
+      t = { id: uid('t'), type: 'visual', name: 'Captions', off: false, captions: true };
+      p.tracks.unshift(t);
+    }
+    return t;
+  }
+  /** Replaces all captions with `list` of {start, end, text}, styled by `style(clip)`. */
+  function setCaptions(p, list, style) {
+    p.clips = p.clips.filter((c) => !c.caption);
+    const track = captionTrack(p).id;
+    list = list.filter((c) => c.text && c.end > c.start).sort((a, b) => a.start - b.start);
+    list.forEach((it, i) => {
+      const end = i + 1 < list.length ? Math.min(it.end, list[i + 1].start) : it.end;
+      if (end - it.start < MIN_DUR) return;
+      const c = newClip('text', { track, start: it.start, dur: end - it.start, caption: true });
+      c.text.value = it.text;
+      style(c);
+      p.clips.push(c);
+    });
+  }
+  /** Reads .srt and .vtt. */
+  function parseSrt(s) {
+    const time = (v) => v.trim().replace(',', '.').split(':').reduce((a, b) => a * 60 + parseFloat(b), 0);
+    return s.replace(/\r/g, '').split(/\n\s*\n/).flatMap((block) => {
+      const lines = block.trim().split('\n');
+      const i = lines.findIndex((l) => l.includes('-->'));
+      if (i < 0) return [];
+      const [a, b] = lines[i].split('-->');
+      return [{ start: time(a), end: time(b.trim().split(/\s/)[0]), text: lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim() }];
+    });
+  }
+  function toSrt(p) {
+    const stamp = (t) => {
+      const ms = Math.round(t * 1000), n = (v, l) => String(Math.floor(v)).padStart(l, '0');
+      return `${n(ms / 3600000, 2)}:${n((ms / 60000) % 60, 2)}:${n((ms / 1000) % 60, 2)},${n(ms % 1000, 3)}`;
+    };
+    return captions(p).map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(clipEnd(c))}\n${c.text.value}\n`).join('\n');
+  }
+  /** Stretches of the timeline with sound in them, as [start, end]. */
+  function speech(p, peaksOf, rate) {
+    const timed = p.clips.filter((c) => isTimed(c) && c.volume > 0 && peaksOf(c.mediaId));
+    const talk = timed.filter((c) => c.kind === 'video');
+    const list = [];
+    for (const c of (talk.length ? talk : timed).sort((a, b) => a.start - b.start)) {
+      const peaks = peaksOf(c.mediaId);
+      const from = Math.floor(c.in * rate), to = Math.min(peaks.length, Math.ceil((c.in + c.dur * c.speed) * rate));
+      const part = Array.from(peaks.slice(from, to)).sort((a, b) => a - b);
+      const loud = (part[Math.floor(part.length * 0.95)] || 0) * 0.18;
+      if (loud < 0.002) continue;
+      for (let i = from; i < to; i++) {
+        if (peaks[i] < loud) continue;
+        const a = c.start + (i / rate - c.in) / c.speed, b = a + 1 / rate / c.speed;
+        const last = list[list.length - 1];
+        if (last && a - last[1] < 0.35) last[1] = Math.max(last[1], b);
+        else list.push([a, b]);
+      }
+    }
+    return list.filter(([a, b]) => b - a > 0.12);
+  }
+  /** Cuts a script into short captions and spreads them over the spoken parts by length. */
+  function fitScript(script, spans, maxChars) {
+    const lines = [];
+    for (const para of script.split(/\n+/)) {
+      let line = '';
+      for (const word of para.trim().split(/\s+/).filter(Boolean)) {
+        if (line && (line + ' ' + word).length > maxChars) { lines.push(line); line = ''; }
+        line = line ? line + ' ' + word : word;
+        if (/[.!?]$/.test(word)) { lines.push(line); line = ''; }
+      }
+      if (line) lines.push(line);
+    }
+    const total = spans.reduce((s, [a, b]) => s + b - a, 0), chars = lines.reduce((s, l) => s + l.length + 3, 0);
+    const at = (x, late) => { // seconds of speech -> time on the timeline
+      for (const [a, b] of spans) {
+        if (x < b - a || (late && x <= b - a + EPS)) return a + x;
+        x -= b - a;
+      }
+      return spans[spans.length - 1][1];
+    };
+    let done = 0;
+    return lines.map((text) => {
+      const start = at((done / chars) * total, false);
+      done += text.length + 3;
+      return { start, end: at((done / chars) * total, true), text };
+    });
+  }
+
   class History {
     constructor(p) { this.stack = [JSON.stringify(p)]; this.i = 0; }
     push(p) {
@@ -267,7 +384,8 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, mainTrack, upgrade, remove, duplicate, snap, fades, gainAt, sourceTime, History,
+    setSpeed, setLength, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;
 })(globalThis);

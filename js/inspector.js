@@ -6,30 +6,17 @@
   const pct = (v) => Math.round(v * 100) + '%';
   const sec = (v) => v.toFixed(1) + 's';
 
-  class Inspector {
-    constructor(app, root) {
+  /** Sliders, menus and so on that edit `this.c`. The side panels use these too. */
+  class Controls {
+    constructor(app, root, target) {
       this.app = app;
       this.root = root;
-      this.key = null;
+      this.target = target;
       this.updaters = [];
-      this.open = { Shortcuts: false, Position: false, Animation: false, Look: false, 'Speed and sound': true };
+      this.open = {};
     }
-
-    /** Rebuilds when the selection changes; otherwise only updates values, keeping focus. */
-    render(force) {
-      const { project: p, selected } = this.app;
-      const c = selected && M.getClip(p, selected);
-      const key = c ? c.id + Object.keys(c.fx || {}) : 'project';
-      if (key !== this.key || force) {
-        this.key = key;
-        this.updaters = [];
-        this.root.replaceChildren();
-        c ? this.clip(c) : this.project();
-      }
-      for (const u of this.updaters) u();
-    }
-
-    get c() { return M.getClip(this.app.project, this.app.selected); }
+    get c() { return this.target(); }
+    num(k) { return [() => this.c[k], (v) => { this.c[k] = v; }]; }
 
     section(title) {
       const s = el('details', 'group');
@@ -58,17 +45,17 @@
         out.textContent = fmt(v);
       };
       i.oninput = () => { set(+i.value); show(); this.app.live(); };
-      i.onchange = () => { if (onCommit) onCommit(); this.app.commit(); };
+      i.onchange = () => { if (onCommit) onCommit(); this.app.change(); };
       const row = this.field(parent, label, i, out);
       row.title = 'Double-click to reset';
-      row.ondblclick = (e) => { e.preventDefault(); set(reset); if (onCommit) onCommit(); this.app.commit(); };
+      row.ondblclick = (e) => { e.preventDefault(); set(reset); if (onCommit) onCommit(); this.app.change(); };
       this.updaters.push(show);
     }
 
     select(parent, label, options, get, set) {
       const s = el('select');
       for (const [v, text] of options) s.append(new Option(text, v));
-      s.onchange = () => { set(s.value); this.app.commit(); };
+      s.onchange = () => { set(s.value); this.app.change(); };
       this.field(parent, label, s);
       this.updaters.push(() => { s.value = get(); });
     }
@@ -77,7 +64,7 @@
       const i = el('input');
       i.type = 'color';
       i.oninput = () => { set(i.value); this.app.live(); };
-      i.onchange = () => this.app.commit();
+      i.onchange = () => this.app.change();
       this.field(parent, label, i);
       this.updaters.push(() => { i.value = get(); });
     }
@@ -86,55 +73,40 @@
       const row = el('div', 'toggles');
       for (const [label, get, set] of items) {
         const b = el('button', '', label);
-        b.onclick = () => { set(!get()); this.app.commit(); };
+        b.onclick = () => { set(!get()); this.app.change(); };
         this.updaters.push(() => b.setAttribute('aria-pressed', String(!!get())));
         row.append(b);
       }
       parent.append(row);
     }
 
-    project() {
-      const p = () => this.app.project;
-      const s = this.section('Project');
-      this.select(s, 'Size', [
-        ['16:9', 'YouTube, X (16:9)'], ['9:16', 'TikTok, Reels, Shorts (9:16)'], ['4:5', 'Instagram post (4:5)'], ['1:1', 'Square (1:1)'],
-      ], () => p().ratio, (v) => { p().ratio = v; });
-      const f = this.section('Background and frame');
-      const swatches = el('div', 'swatches');
-      const add = (value, name, css) => {
-        const b = el('button', 'swatch', value === 'blur' ? 'Blur' : '');
-        b.style.background = css;
-        b.title = name;
-        b.setAttribute('aria-label', name + ' background');
-        b.onclick = () => {
-          p().background = value;
-          if (!p().frame && value !== '#000000' && value !== 'blur') p().frame = 0.07; // so it can be seen
-          this.app.commit();
-        };
-        this.updaters.push(() => b.setAttribute('aria-pressed', String(p().background === value)));
-        swatches.append(b);
-      };
-      add('#000000', 'Black', '#000');
-      add('#ffffff', 'White', '#fff');
-      add('blur', 'Blurred video', '');
-      for (const [name, c] of Object.entries(HC.render.GRADIENTS)) add('g:' + name, name, `linear-gradient(135deg, ${c})`);
-      f.append(swatches);
-      this.color(f, 'Own colour', () => (p().background[0] === '#' ? p().background : '#000000'), (v) => { p().background = v; });
-      this.slider(f, 'Frame', 0, 0.25, 0.005, () => p().frame, (v) => { p().frame = v; }, (v) => pct(v * 4), 0);
-      this.slider(f, 'Corners', 0, 0.15, 0.005, () => p().corners, (v) => { p().corners = v; }, (v) => pct(v / 0.15), 0.04);
-      s.append(el('p', 'hint', 'Click a clip on the timeline to change it.'));
-      const k = this.section('Shortcuts');
-      const list = el('dl', 'keys');
-      for (const [key, what] of [
-        ['Space', 'Play or pause'], ['S', 'Split at playhead'], ['Delete', 'Delete clip'],
-        ['Shift Delete', 'Delete and close gap'], ['Ctrl D', 'Duplicate'], ['Ctrl Z', 'Undo'],
-        ['← →', 'One frame'], ['Shift ← →', 'One second'], ['Alt drag', 'Move without snapping'], ['Ctrl scroll', 'Zoom timeline'],
-      ]) list.append(el('dt', '', key), el('dd', '', what));
-      k.append(list);
+  }
+
+  /** The panel on the right: settings for the selected clip. */
+  class Inspector extends Controls {
+    constructor(app, root) {
+      super(app, root, () => M.getClip(app.project, app.selected));
+      this.key = null;
+      this.open = { Position: false };
+    }
+
+    /** Rebuilds when the selection changes; otherwise only updates values, keeping focus. */
+    render(force) {
+      const { project: p, selected } = this.app;
+      const c = selected && M.getClip(p, selected);
+      const key = c ? c.id + Object.keys(c.fx || {}) : 'project';
+      if (key !== this.key || force) {
+        this.key = key;
+        this.updaters = [];
+        this.root.replaceChildren();
+        if (c) this.clip(c);
+        else this.root.append(el('p', 'hint', 'Click a clip on the timeline to change it.'));
+      }
+      for (const u of this.updaters) u();
     }
 
     clip(c0) {
-      const num = (k) => [() => this.c[k], (v) => { this.c[k] = v; }];
+      const num = (k) => this.num(k);
       this.length(c0);
       if (c0.kind === 'text') this.text();
       if (c0.mediaId && c0.kind !== 'audio') this.effects(c0);
@@ -165,35 +137,14 @@
         this.slider(a, 'Fade out', 0, 5, 0.1, ...num('fadeOut'), sec, 0);
       }
 
-      if (c0.kind !== 'audio') {
-        const s = this.section('Animation');
-        const kinds = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['side', 'Slide across'], ['zoom', 'Zoom']];
-        this.select(s, 'In', kinds, ...num('animIn'));
-        this.select(s, 'Out', kinds, ...num('animOut'));
-        this.slider(s, 'Length', 0.1, 2, 0.1, ...num('animDur'), sec, 0.5);
-      }
-
-      if (c0.kind === 'video' || c0.kind === 'image') {
-        const s = this.section('Look');
-        const looks = el('div', 'looks');
-        for (const [name, v] of Object.entries(HC.render.LOOKS)) {
-          const b = el('button', '', name);
-          b.onclick = () => { Object.assign(this.c, v); this.app.commit(); };
-          this.updaters.push(() => b.setAttribute('aria-pressed', String(Object.keys(v).every((k) => this.c[k] === v[k]))));
-          looks.append(b);
-        }
-        s.append(looks);
-        this.slider(s, 'Brightness', 0, 2, 0.01, ...num('brightness'), pct, 1);
-        this.slider(s, 'Contrast', 0, 2, 0.01, ...num('contrast'), pct, 1);
-        this.slider(s, 'Colour', 0, 2, 0.01, ...num('saturation'), pct, 1);
-        this.slider(s, 'Warmth', 0, 1, 0.01, ...num('warmth'), pct, 0);
-        this.slider(s, 'Blur', 0, 40, 0.5, ...num('blur'), (v) => String(v), 0);
+      if (c0.kind === 'sticker' && HC.stickers.SHAPES[c0.sticker.id]) {
+        this.color(this.section('Sticker'), 'Colour', () => this.c.sticker.color, (v) => { this.c.sticker.color = v; });
       }
     }
 
     length(c0) {
       const s = this.section('Length');
-      const set = (v) => { M.setLength(this.app.project, this.c.id, v); this.app.commit(); };
+      const set = (v) => { M.setLength(this.app.project, this.c.id, v); this.app.change(); };
       const row = el('div', 'length');
       const less = el('button', '', '−'), more = el('button', '', '+');
       less.setAttribute('aria-label', 'One second shorter');
@@ -225,7 +176,7 @@
       const crop = el('button', 'wide', 'Crop');
       crop.onclick = () => this.app.crop();
       const frame = el('button', 'wide', 'Background and frame');
-      frame.onclick = () => this.app.select(null); // those settings belong to the whole project
+      frame.onclick = () => this.app.openTab('settings');
       s.append(crop, frame);
       const on = HC.fx.active(c0);
       if (!on.length) s.append(el('p', 'hint after', 'Add blurs and AI effects from the Effects tab.'));
@@ -237,7 +188,7 @@
         }
         const x = el('button', 'icon', '×');
         x.setAttribute('aria-label', 'Remove ' + e.name);
-        x.onclick = () => { delete this.c.fx[e.id]; this.app.commit(); };
+        x.onclick = () => { delete this.c.fx[e.id]; this.app.change(); };
         row.append(x);
         s.append(row);
       }
@@ -251,7 +202,7 @@
       area.id = 'text-value';
       area.setAttribute('aria-label', 'Text');
       area.oninput = () => { this.c.text.value = area.value; this.app.live(); };
-      area.onchange = () => this.app.commit();
+      area.onchange = () => this.app.change();
       s.append(area);
       this.updaters.push(() => { if (document.activeElement !== area) area.value = this.c.text.value; });
       this.select(s, 'Font', Object.entries(HC.render.FONTS).map(([k, v]) => [k, v[0]]), ...prop('font'));
@@ -264,8 +215,11 @@
       this.color(s, 'Box colour', ...prop('boxColor'));
       this.slider(s, 'Outline', 0, 10, 0.5, ...prop('outline'), (v) => String(v), 0);
       this.color(s, 'Outline colour', ...prop('outlineColor'));
+      this.select(s, 'Words', [['none', 'All at once'], ['karaoke', 'Colour each word'], ['box', 'Box each word'], ['reveal', 'One by one']], ...prop('words'));
+      this.color(s, 'Word colour', ...prop('accent'));
     }
   }
 
+  HC.Controls = Controls;
   HC.Inspector = Inspector;
 })(globalThis.HC);

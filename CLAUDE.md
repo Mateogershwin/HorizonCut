@@ -12,9 +12,15 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 - `js/model.js`: project data and timeline maths. No DOM, tested in Node.
 - `js/render.js`: `draw(ctx, project, time, source, maskOf)` draws one frame. Preview and export share it.
 - `js/fx.js`: effects as pure functions of (picture, amount, time). Randomness must come from `rnd(n)`, never `Math.random`.
+- `js/motion.js`: animations, whole-clip moves and transitions, as pure functions returning a "mod". Add one with `A(...)`, `L(...)` or `T(...)`; `tests/library.py` checks that each starts and ends cleanly.
+- `js/music.js`: tunes and sounds, synthesised. Never add recordings without a clear licence.
+- `js/panels.js`: the sidebar panels. `Controls` in `inspector.js` holds the shared sliders and menus.
 - `js/ai.js`: person mask (MediaPipe, bundled in `vendor/person` as base64).
 - `js/player.js` preview, `js/export.js` MP4 export, `js/media.js` import and IndexedDB.
 - `js/home.js`, `timeline.js`, `inspector.js`, `crop.js`, `app.js`: interface.
+
+## Preview rule
+The picture must never go blank while editing: `player.js` falls back to the last good frame, then a thumbnail, and holds the final frame at the end. Photos are capped at 2560px on import because browsers can fail to draw huge pictures with filters.
 
 ## Project format
 JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), `clips[]`.
@@ -25,11 +31,12 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 
 ## Tests
 - `npm test`: timeline logic
+- `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg
 
 ## Roadmap (not built)
-1. Transitions between clips, keyframes, project files (`project.json` with relative paths)
-2. Auto captions with a local Whisper model, word-by-word caption styles
+1. Keyframes, project files (`project.json` with relative paths)
+2. Auto captions with a local speech model (its files must be hosted somewhere the app can load them from)
 3. Green screen, masks, blend modes, `.cube` colour files
 4. Quieter music under speech, loudness levelling, silence removal
 5. Command line render of a `project.json`, templates, proxies for 4K

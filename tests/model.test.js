@@ -124,3 +124,38 @@ test('old projects gain the newer settings', () => {
   assert.equal(q.frame, 0);
   assert.equal(q.clips[0].id, c.id);
 });
+
+test('transitions need touching clips and keep the old one on screen', () => {
+  const { p, add } = setup();
+  const a = add(0, 4);
+  const b = add(4, 2, { trans: { type: 'dissolve', dur: 3 } });
+  assert.equal(M.transOf(p, b).dur, 2);
+  assert.equal(M.tail(p, a), 2);
+  assert.deepEqual(M.cuts(p), [b]);
+  b.start = 5;
+  assert.equal(M.transOf(p, b), null);
+  assert.equal(M.tail(p, a), 0);
+});
+
+test('captions: script timing and SRT round trip', () => {
+  const p = M.newProject();
+  const spans = [[1, 3], [6, 8]];
+  const list = M.fitScript('Hello there everyone. This is the second part of it.', spans, 30);
+  assert.equal(list[0].text, 'Hello there everyone.');
+  assert.equal(list[0].start, 1);
+  assert.ok(Math.abs(list[list.length - 1].end - 8) < 0.01);
+  M.setCaptions(p, list, () => {});
+  const back = M.parseSrt(M.toSrt(p));
+  assert.equal(back.length, M.captions(p).length);
+  assert.equal(back[0].text, 'Hello there everyone.');
+  assert.ok(Math.abs(back[1].start - M.captions(p)[1].start) < 0.002);
+});
+
+test('speech finds the loud parts', () => {
+  const { p, add } = setup();
+  add(1, 4, { in: 0 });
+  const peaks = Float32Array.from({ length: 500 }, (_, i) => (i >= 50 && i < 100 ? 0.5 : 0.001));
+  const [span, ...rest] = M.speech(p, () => peaks, 50);
+  assert.equal(rest.length, 0);
+  assert.ok(Math.abs(span[0] - 2) < 0.03 && Math.abs(span[1] - 3) < 0.03);
+});

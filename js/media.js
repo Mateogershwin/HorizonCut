@@ -25,6 +25,24 @@
     await p;
   }
 
+  /** Loads a photo. Very large ones are scaled down once here: browsers can fail to draw a
+   *  huge picture with filters on it, which made photos vanish while being adjusted. */
+  const MAX_SIDE = 2560;
+  async function loadImage(url) {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || 1000, h = img.naturalHeight || 1000;
+    const k = Math.min(1, MAX_SIDE / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return { img: c, w, h };
+  }
+
   function kindOf(file) {
     const type = file.type.split('/')[0];
     if (type === 'video' || type === 'audio' || type === 'image') return type;
@@ -43,11 +61,9 @@
     const m = { id: HC.model.uid('m'), name: file.name, kind, duration: 0, w: 0, h: 0 };
     try {
       if (kind === 'image') {
-        const img = new Image();
-        img.src = url;
-        await img.decode();
-        m.w = img.naturalWidth || 1000;
-        m.h = img.naturalHeight || 1000;
+        const { img, w, h } = await loadImage(url);
+        m.w = w;
+        m.h = h;
         store.set(m.id, { file, url, img });
       } else {
         const el = document.createElement(kind);
@@ -186,9 +202,9 @@
       if (!file) continue;
       const s = { file, url: URL.createObjectURL(file) };
       if (m.kind === 'image') {
-        s.img = new Image();
-        s.img.src = s.url;
-        await s.img.decode().catch(() => {});
+        const pic = await loadImage(s.url).catch(() => null);
+        if (!pic) continue;
+        s.img = pic.img;
       }
       store.set(m.id, s);
     }

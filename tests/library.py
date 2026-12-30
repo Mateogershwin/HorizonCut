@@ -1,0 +1,168 @@
+"""Checks every animation and transition, the sidebar, and that pictures never vanish while edited.
+
+Run: python3 tests/library.py [folder for screenshots]
+"""
+import pathlib, subprocess, sys, tempfile
+from playwright.sync_api import sync_playwright
+
+root = pathlib.Path(__file__).resolve().parent.parent
+out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp())
+out.mkdir(parents=True, exist_ok=True)
+ff = lambda *a: subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *a], check=True)
+ff("-f", "lavfi", "-i", "color=red:s=640x360:r=30:d=3", "-f", "lavfi", "-i", "sine=300:d=3", "-c:v", "libvpx-vp9", "-c:a", "libopus", str(out / "red.webm"))
+ff("-f", "lavfi", "-i", "color=lime:s=640x360:r=30:d=3", "-c:v", "libvpx-vp9", str(out / "green.webm"))
+ff("-f", "lavfi", "-i", "color=0x3060ff:s=7000x5000:d=1", "-frames:v", "1", str(out / "huge.png"))
+
+with sync_playwright() as pw:
+    ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chrome", headless=True,
+        viewport={"width": 1440, "height": 860}, accept_downloads=True, args=["--autoplay-policy=no-user-gesture-required"])
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto((root / "index.html").as_uri())
+    page.evaluate("HC.ready")
+    page.click("[data-ratio='16:9']")
+    page.set_input_files("#file", [str(out / n) for n in ("red.webm", "green.webm", "huge.png")])
+    page.wait_for_function("document.querySelectorAll('.card').length === 3")
+    for n in ("red.webm", "green.webm", "huge.png"):
+        page.click(f"[aria-label='Add {n} to the timeline']")
+    page.wait_for_timeout(1200)
+
+    page.evaluate("""() => { window.px = (x = 640, y = 360) => [...document.getElementById('canvas').getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3);
+      window.lit = () => { const [r, g, b] = px(); return r + g + b > 60; }; }""")
+    lit = lambda: page.evaluate("lit()")
+
+    # --- pictures must not vanish ---
+    page.evaluate("HC.app.select(null); HC.app.player.seek(HC.model.duration(HC.app.project))")
+    page.wait_for_timeout(400)
+    assert lit(), "blank at the end of the project"
+    page.click("[data-tab=adjust]")
+    for clip in range(3):
+        page.evaluate("HC.app.player.seek(0)")
+        page.evaluate(f"HC.app.select(HC.app.project.clips[{clip}].id)")
+        n = page.locator("#panel-adjust input[type=range]").count()
+        assert n == 6, n
+        for i in range(n):
+            s = page.locator("#panel-adjust input[type=range]").nth(i)
+            for v in (0.3, 0.5, 0.7):
+                s.evaluate("(e, v) => { e.value = +e.min + (e.max - e.min) * v; e.oninput(); }", v)
+                page.wait_for_timeout(40)
+                assert lit(), ("vanished while dragging", clip, i, v)
+            s.evaluate("e => e.onchange()")
+            page.wait_for_timeout(40)
+            assert lit(), ("vanished after a change", clip, i)
+        page.click("#panel-adjust >> text=Reset")
+    # Scrubbing quickly back and forth never shows an empty frame either.
+    dark = page.evaluate("""async () => { let bad = 0; HC.app.select(null);
+      for (let i = 0; i < 60; i++) { HC.app.player.seek((i * 1.37) % 5.9); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); if (!lit()) bad++; }
+      return bad; }""")
+    assert dark == 0, dark
+
+    # --- every transition starts as the old clip and ends as the new one ---
+    bad = page.evaluate("""async () => {
+      const app = HC.app, p = app.project, pl = app.player, [a, b] = HC.model.onTrack(p, 'v1');
+      b.trans = { type: 'dissolve', dur: 1 }; pl.seek(b.start + 0.4); await new Promise(r => setTimeout(r, 700));
+      const cv = document.createElement('canvas'); cv.width = 320; cv.height = 180;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      const src = (c) => pl.els.get(c.id).el;
+      const share = (t, ch) => { HC.render.draw(g, p, t, src); const d = g.getImageData(0, 0, 320, 180).data; let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + ch] > 150 && d[i + 1 - ch] < 100) n++; return n / (320 * 180); };
+      const bad = [];
+      for (const x of HC.motion.TRANS) {
+        b.trans = { type: x.id, dur: 1 };
+        const s = share(b.start + 0.0005, 0), e = share(b.start + 0.9995, 1), m = [0.3, 0.5, 0.7].map(k => share(b.start + k, 1));
+        if (s < 0.97 || e < 0.97 || (m[2] === 1 && m[0] === 1)) bad.push([x.id, s, e, ...m]);
+      }
+      b.trans = null;
+      // Animations: gone or different at the start, exactly in place at the end.
+      const c = b, still = () => { HC.render.draw(g, p, c.start + 1.5, src); return share(c.start + 1.5, 1); };
+      if (still() < 0.99) bad.push('still');
+      for (const x of HC.motion.ANIMS) {
+        c.animDur = 1; c.animIn = x.id; c.animOut = 'none';
+        const s = share(c.start + 0.12, 1), e = share(c.start + 0.9995, 1);
+        c.animIn = 'none'; c.animOut = x.id;
+        const o = share(HC.model.clipEnd(c) - 0.12, 1);
+        if (e < 0.97 || (s > 0.999 && !/shake|zoom|flicker|fade|blur|jump/.test(x.id)) || Math.abs(o - s) > 0.02) bad.push([x.id, s, e, o]);
+      }
+      c.animOut = 'none';
+      for (const x of HC.motion.LOOPS) { c.animLoop = x.id; for (const t of [0, 0.7, 1.9]) if (!(share(c.start + t, 1) >= 0)) bad.push(x.id); }
+      c.animLoop = 'none';
+      return bad; }""")
+    counts = page.evaluate("[HC.motion.ANIMS.length, HC.motion.LOOPS.length, HC.motion.TRANS.length]")
+    print("in/out animations, whole-clip moves, transitions:", counts)
+    assert counts[0] >= 100 and counts[2] >= 100
+    assert not bad, bad
+
+    # --- the sidebar, by hand ---
+    page.click(".cut >> nth=0")
+    page.fill("#panel-transitions .search", "shake")
+    page.wait_for_timeout(300)
+    page.click("#panel-transitions [data-item=shake-and-zoom]")
+    page.wait_for_timeout(300)
+    assert page.evaluate("HC.app.project.clips.some(c => c.trans && c.trans.type === 'shake-and-zoom')")
+    page.fill("#panel-transitions .search", "")
+    page.wait_for_timeout(1600)
+    page.screenshot(path=out / "t1-transitions.png")
+    page.evaluate("HC.app.select(HC.app.project.clips[1].id)")
+    page.click("[data-tab=animation]")
+    page.fill("#panel-animation .search >> nth=0", "zoom")
+    page.click("#panel-animation [data-item=pop], #panel-animation [data-item=crash-zoom] >> nth=0")
+    page.click("[data-mode=animOut]")
+    page.locator("#panel-animation [data-item=full-spin-left]:visible").click()
+    page.click("[data-mode=animLoop]")
+    page.locator("#panel-animation [data-item=shake]:visible").click()
+    page.wait_for_timeout(500)
+    page.screenshot(path=out / "t2-animation.png")
+    c = page.evaluate("HC.app.project.clips[1]")
+    assert c["animOut"] == "full-spin-left" and c["animLoop"] == "shake" and c["animIn"] != "none", c
+    page.evaluate("HC.app.player.pause(); HC.app.select(null); HC.app.player.seek(6.5)")
+    page.click("[data-tab=stickers]")
+    page.click("[aria-label='Add sticker: Star']")
+    page.wait_for_timeout(1300)
+    page.evaluate("HC.app.player.seek(7.2)")
+    page.click("[aria-label^='Add sticker: fire']")
+    page.wait_for_timeout(1300)
+    page.screenshot(path=out / "t3-stickers.png")
+
+    page.click("[data-tab=music]")
+    page.click("[aria-label='Listen to Good News']")
+    page.wait_for_function("[...document.querySelectorAll('.listen')].some(b => b.textContent === '■')", timeout=60000)
+    page.click("[aria-label='Add Good News']")
+    page.wait_for_function("HC.app.project.clips.some(c => c.kind === 'audio')", timeout=60000)
+    page.wait_for_timeout(700)
+    page.screenshot(path=out / "t4-music.png")
+    levels = page.evaluate("""async () => { const r = [];
+      for (const t of HC.music.TUNES) { const f = await HC.music.tune(t, 12); const b = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await f.arrayBuffer());
+        const d = b.getChannelData(0); let s = 0, m = 0; for (const v of d) { s += v * v; m = Math.max(m, Math.abs(v)); } r.push([t.name, Math.sqrt(s / d.length), m]); }
+      for (const n of HC.music.SOUNDS) { const f = await HC.music.sound(n); const b = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await f.arrayBuffer());
+        r.push([n, 1, Math.max(...b.getChannelData(0))]); }
+      return r; }""")
+    print([(n, round(a, 3), round(b, 2)) for n, a, b in levels])
+    assert all(rms > 0.03 and 0.05 < peak < 1.02 for _, rms, peak in levels), levels
+
+    page.click("[data-tab=captions]")
+    page.fill("#panel-captions textarea", "Hello and welcome. Today we are making a video with HorizonCut. It is easy!")
+    page.click("text=Make captions")
+    page.click("#panel-captions >> text=Box words")
+    n = page.evaluate("HC.model.captions(HC.app.project).length")
+    assert n >= 3, n
+    page.evaluate("HC.app.select(null); HC.app.player.seek(1.2)")
+    page.wait_for_timeout(400)
+    page.screenshot(path=out / "t5-captions.png")
+    page.click("[data-tab=settings]")
+    page.click("[aria-label='Ocean background']")
+    page.click("text=Show where app buttons")
+    page.select_option("#panel-settings select", "9:16")
+    page.wait_for_timeout(300)
+    page.screenshot(path=out / "t6-settings.png")
+    page.select_option("#panel-settings select", "16:9")
+
+    page.click("#export")
+    page.select_option("#ex-size", "480")
+    with page.expect_download(timeout=240000) as d:
+        page.click("#ex-start")
+    d.value.save_as(out / "library.mp4")
+    assert not errors, errors
+    ctx.close()
+print("all good")

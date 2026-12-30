@@ -5,7 +5,11 @@
   const el = HC.el;
   const $ = (id) => document.getElementById(id);
 
+  const prefs = { snap: true, safe: false, photo: 4 };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem('horizoncut-prefs') || '{}')); } catch (_) { /* use the defaults */ }
+
   const app = (HC.app = {
+    prefs,
     project: M.newProject(),
     selected: null,
     dragMedia: null,
@@ -14,12 +18,14 @@
       this.selected = id;
       document.querySelectorAll('.clip').forEach((n) => n.classList.toggle('selected', n.dataset.clip === id));
       inspector.render();
+      renderPanels();
       updateButtons();
       updateFrame();
     },
 
     /** A change in progress (dragging a slider): show it, don't record it. */
     live() {
+      this.reveal();
       player.refresh();
       updateFrame();
     },
@@ -28,6 +34,38 @@
     commit() {
       if (history.push(this.project)) save();
       this.refresh();
+    },
+
+    /** A finished change to a clip's settings: make sure it can be seen, then commit. */
+    change(clip) {
+      if (clip && this.project.clips.includes(clip)) this.selected = clip.id;
+      this.reveal();
+      this.commit();
+    },
+
+    /** Moves the playhead onto the selected clip if it is somewhere else. */
+    reveal() {
+      const c = this.selected && M.getClip(this.project, this.selected);
+      if (!c || c.kind === 'audio' || player.playing) return;
+      if (player.t < c.start) player.seek(c.start);
+      else if (player.t >= M.clipEnd(c)) player.seek(Math.max(c.start, M.clipEnd(c) - 0.05));
+    },
+
+    setPref(key, value) {
+      prefs[key] = value;
+      try { localStorage.setItem('horizoncut-prefs', JSON.stringify(prefs)); } catch (_) { /* only lasts this visit */ }
+      layoutStage();
+    },
+
+    openTab(name) {
+      HC.stopMusicPreview();
+      for (const t of document.querySelectorAll('[role=tab]')) {
+        const on = t.dataset.tab === name;
+        t.setAttribute('aria-selected', String(on));
+        $(t.getAttribute('aria-controls')).hidden = !on;
+      }
+      $('library').scrollTop = 0;
+      renderPanels();
     },
 
     refresh(rebuild) {
@@ -41,6 +79,7 @@
       if (document.activeElement !== $('name')) $('name').value = this.project.name;
       timeline.render();
       inspector.render(rebuild);
+      renderPanels();
       renderBin();
       layoutStage();
       updateButtons();
@@ -48,17 +87,18 @@
       player.refresh();
     },
 
-    /** The clip an effect goes on: the selected one, or else the front one at the playhead. */
-    fxTarget() {
-      const p = this.project, t = player.t;
+    /** The clip a panel works on: the selected one, or else the front one at the playhead. */
+    target(ok) {
+      const p = this.project, t = player.shownTime();
       const sel = this.selected && M.getClip(p, this.selected);
-      if (sel) return sel.kind === 'video' || sel.kind === 'image' ? sel : null;
+      if (sel) return ok(sel) ? sel : null;
       for (const k of p.tracks) {
-        const c = p.clips.find((o) => o.track === k.id && o.mediaId && o.kind !== 'audio' && t >= o.start && t <= M.clipEnd(o));
+        const c = p.clips.find((o) => o.track === k.id && ok(o) && t >= o.start && t <= M.clipEnd(o));
         if (c) return c;
       }
       return null;
     },
+    fxTarget() { return this.target((c) => c.kind === 'video' || c.kind === 'image'); },
 
     toggleFx(id) {
       const c = this.fxTarget();
@@ -99,6 +139,7 @@
     },
 
     async closeProject() {
+      HC.stopMusicPreview();
       player.pause();
       if (document.activeElement) document.activeElement.blur(); // finishes a half-typed name or text
       await saveNow();
@@ -116,7 +157,7 @@
       const m = M.getMedia(p, id);
       if (!m) return;
       const type = M.trackType(m.kind);
-      const dur = m.kind === 'image' ? 4 : m.duration;
+      const dur = m.kind === 'image' ? prefs.photo : m.duration;
       let track, start;
       const target = at && p.tracks.find((t) => t.id === at.track);
       if (target && target.type === type) {
@@ -134,6 +175,27 @@
       p.clips.push(c);
       this.selected = c.id;
       this.commit();
+    },
+
+    /** Lays a tune under the whole video, quietly, with a fade at the end. */
+    addMusic(m, length) {
+      const p = this.project;
+      const dur = Math.min(m.duration, length > 1 ? length : m.duration);
+      const c = M.newClip('audio', { mediaId: m.id, start: 0, dur, volume: 0.5, fadeOut: Math.min(2, dur / 3) });
+      c.track = M.trackWithRoom(p, 'audio', 0, dur).id;
+      p.clips.push(c);
+      this.selected = c.id;
+      this.commit();
+    },
+
+    addSticker(id, color) {
+      const p = this.project;
+      const c = M.newClip('sticker', { sticker: { id, color }, start: player.t, dur: 3, animIn: 'pop' });
+      c.track = M.trackWithRoom(p, 'visual', c.start, c.dur).id;
+      p.clips.push(c);
+      this.selected = c.id;
+      this.commit();
+      player.playPart(c.start, c.start + 1);
     },
 
     addText(preset) {
@@ -159,6 +221,7 @@
     tracks: $('tracks'), playhead: $('playhead'), snap: $('snap'),
   }));
   const inspector = new HC.Inspector(app, $('inspector'));
+  const renderPanels = HC.buildPanels(app);
   let history = new M.History(app.project);
 
   /* ---------- Messages ---------- */
@@ -201,10 +264,12 @@
 
   /* ---------- Importing ---------- */
   async function importFiles(files) {
+    const added = [];
     for (const file of files) {
       try {
         const m = await HC.media.importFile(file);
         app.project.media.push(m);
+        added.push(m);
         HC.media.saveFile(m.id).catch(saveFailed);
         app.commit();
         HC.media.analyse(m, analysed);
@@ -212,6 +277,7 @@
         toast(`${file.name}: ${e.message}`);
       }
     }
+    return added;
   }
   let analysedQueued = false;
   function analysed() {
@@ -290,11 +356,11 @@
 
   /* ---------- Text presets ---------- */
   const PRESETS = [
-    ['Title', { text: { value: 'Your title', size: 150, font: 'display', bold: false }, animIn: 'zoom', animOut: 'fade' }],
+    ['Title', { text: { value: 'Your title', size: 150, font: 'display', bold: false }, animIn: 'pop', animOut: 'fade' }],
     ['Heading', { text: { value: 'Heading', size: 90 }, animIn: 'fade', animOut: 'fade' }],
     ['Caption', { text: { value: 'Caption goes here', size: 54, outline: 5, shadow: false }, y: 0.36 }],
-    ['Name tag', { text: { value: 'Your name', size: 48, box: true, align: 'left' }, x: -0.3, y: 0.34, animIn: 'side', animOut: 'fade' }],
-    ['Note', { text: { value: 'A quick note', size: 70, font: 'hand', bold: false }, animIn: 'slide' }],
+    ['Name tag', { text: { value: 'Your name', size: 48, box: true, align: 'left' }, x: -0.3, y: 0.34, animIn: 'slide-from-left', animOut: 'fade' }],
+    ['Note', { text: { value: 'A quick note', size: 70, font: 'hand', bold: false }, animIn: 'slide-from-bottom' }],
     ['Quote', { text: { value: '“Something worth saying”', size: 72, font: 'serif', bold: false, italic: true }, animIn: 'fade' }],
   ];
   $('presets').replaceChildren(...PRESETS.map(([name, preset]) => {
@@ -314,15 +380,7 @@
   HC.ai.onLoading = (on) => { $('ai-busy').hidden = !on; };
   player.onError = (e) => toast('AI effect failed: ' + e.message);
 
-  for (const tab of document.querySelectorAll('[role=tab]')) {
-    tab.onclick = () => {
-      for (const t of document.querySelectorAll('[role=tab]')) {
-        const on = t === tab;
-        t.setAttribute('aria-selected', String(on));
-        $(t.getAttribute('aria-controls')).hidden = !on;
-      }
-    };
-  }
+  for (const t of document.querySelectorAll('[role=tab]')) t.onclick = () => app.openTab(t.dataset.tab);
 
   /* ---------- Stage: move and resize on the picture ---------- */
   function layoutStage() {
@@ -331,6 +389,7 @@
     const k = Math.max(0.01, Math.min((wrap.width - 32) / w, (wrap.height - 32) / h));
     $('view').style.width = w * k + 'px';
     $('view').style.height = h * k + 'px';
+    $('safe').hidden = !prefs.safe || app.project.ratio !== '9:16';
     updateFrame();
   }
   new ResizeObserver(layoutStage).observe($('stage'));
@@ -408,7 +467,10 @@
   function showTime(t) {
     $('time').textContent = `${HC.time(t, true)} / ${HC.time(M.duration(app.project), true)}`;
   }
+  let lastCut = null;
   player.onTick = (t) => {
+    if (player.playing) HC.stopMusicPreview();
+    else if (lastCut !== t) { lastCut = t; if (!app.selected) renderPanels(); }
     showTime(t);
     timeline.movePlayhead(t, player.playing);
     if (document.body.classList.contains('playing') !== player.playing) {

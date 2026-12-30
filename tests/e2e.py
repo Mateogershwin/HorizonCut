@@ -103,7 +103,7 @@ with sync_playwright() as pw:
 
     # Title over the first clip, moved up on the picture itself.
     page.evaluate("HC.app.player.seek(0.2)")
-    page.click("text=Text >> nth=0")
+    page.click("[data-tab=text]")
     page.click(".preset >> text=Name tag")
     page.keyboard.type("Horizon")
     assert P("c.find(k => k.kind === 'text').text.value") == "Horizon"
@@ -155,7 +155,7 @@ with sync_playwright() as pw:
 
     # Every effect draws something, and most change the picture.
     page.evaluate("HC.app.select(null); HC.app.player.seek(HC.app.project.clips.find(k => k.kind === 'image').start + 0.8)")
-    page.click("[aria-controls=panel-fx]")
+    page.click("[data-tab=effects]")
     page.wait_for_timeout(400)
     sums = page.evaluate("""async () => {
       const app = HC.app, c = app.project.clips.find(k => k.kind === 'image'), cv = document.getElementById('canvas');
@@ -206,7 +206,7 @@ with sync_playwright() as pw:
         page.evaluate("(() => { const c = HC.app.project.clips[0]; c.fx = { aiblur: 0.6, aineon: 0.5 }; HC.app.commit(); })()")
         page.wait_for_function("[...HC.app.player.masks.values()].some(m => m.canvas)", timeout=60000)
         page.wait_for_timeout(500)
-        page.click("[aria-controls=panel-fx]")
+        page.click("[data-tab=effects]")
         page.screenshot(path=out / "8-ai.png")
         page.evaluate("(() => { const p = HC.app.project; p.background = 'g:Sunset'; p.clips[0].fx = { airemove: 1 }; HC.app.commit(); })()")
         page.click("#export")
