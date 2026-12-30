@@ -2,7 +2,7 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
-**Early beta (0.4).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.5).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -21,6 +21,7 @@ There is nothing to install or build. To put it online, turn on GitHub Pages for
 - Drag and resize clips directly on the picture
 - Crop, with ready-made shapes
 - Longer or shorter clips with − and +; a video can hold its last frame
+- Choose when each effect starts and how long it lasts, by dragging its bar on the timeline
 - 38 effects: neon edges, hearts, confetti, comic, split screens, soft, zoom, speed, spin and edge blur, glitch, old film, shake and more
 - AI effects for people: blur or remove the background, colour pop, spotlight, neon outline. They run on your computer, with no account and no upload
 - Backgrounds you can size: a colour, a gradient, your own picture or a blurred copy of the video, with rounded corners

@@ -37,9 +37,11 @@
 
     slider(parent, label, min, max, step, get, set, fmt, reset, onCommit) {
       const i = el('input');
-      Object.assign(i, { type: 'range', min, max, step });
+      const top = typeof max === 'function' ? max : () => max; // some limits depend on the clip
+      Object.assign(i, { type: 'range', min, max: top(), step });
       const out = el('output');
       const show = () => {
+        i.max = top();
         const v = +get();
         if (document.activeElement !== i || +i.value !== v) i.value = v;
         out.textContent = fmt(v);
@@ -188,9 +190,19 @@
         }
         const x = el('button', 'icon', '×');
         x.setAttribute('aria-label', 'Remove ' + e.name);
-        x.onclick = () => { delete this.c.fx[e.id]; this.app.change(); };
+        x.onclick = () => { delete this.c.fx[e.id]; delete this.c.fxAt[e.id]; this.app.change(); };
         row.append(x);
         s.append(row);
+        const span = () => M.fxSpan(this.c, e.id);
+        const len = () => { const [a, b] = span(); return b - a; };
+        const when = el('div', 'fx-when');
+        this.slider(when, 'Starts at', 0, () => Math.max(0.1, this.c.dur - 0.1), 0.1, () => span()[0], (v) => M.setFxSpan(this.c, e.id, v, v + len()), sec, 0);
+        this.slider(when, 'Lasts', 0.1, () => this.c.dur, 0.1, len, (v) => {
+          // Longer than the room left: start earlier, so it can still grow to the whole clip.
+          const from = Math.max(0, Math.min(span()[0], this.c.dur - v));
+          M.setFxSpan(this.c, e.id, from, from + v);
+        }, sec, c0.dur);
+        s.append(when);
       }
     }
 

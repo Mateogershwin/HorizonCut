@@ -159,3 +159,19 @@ test('speech finds the loud parts', () => {
   assert.equal(rest.length, 0);
   assert.ok(Math.abs(span[0] - 2) < 0.03 && Math.abs(span[1] - 3) < 0.03);
 });
+
+test('effects can run for part of a clip and stay on the same footage', () => {
+  const { p, add } = setup();
+  const c = add(2, 6, { fx: { blur: 0.5 } });
+  assert.equal(M.fxOn(c, 'blur', 5.9), true);
+  M.setFxSpan(c, 'blur', 1, 3);
+  assert.deepEqual([0.5, 1, 2.9, 3].map((t) => M.fxOn(c, 'blur', t)), [false, true, true, false]);
+  const right = M.split(p, c.id, 4); // 2s in, halfway through the effect
+  assert.deepEqual(M.fxSpan(c, 'blur'), [1, 2]);
+  assert.deepEqual(M.fxSpan(right, 'blur'), [0, 1]);
+  assert.equal(M.fxOn(right, 'blur', 1.5), false);
+  M.setSpeed(p, right.id, 0.5);
+  assert.deepEqual(M.fxSpan(right, 'blur'), [0, 2]);
+  M.setFxSpan(right, 'blur', 0, 99);
+  assert.equal(right.fxAt.blur, undefined);
+});

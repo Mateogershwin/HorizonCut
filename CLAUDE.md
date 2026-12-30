@@ -26,6 +26,7 @@ The picture must never go blank while editing: `player.js` falls back to the las
 JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), `clips[]`.
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.
 New fields need a default in `newProject` or `newClip`; `upgrade()` then fills them in for old projects.
+`clip.fxAt[id] = {from, len}` limits an effect to part of a clip; go through `fxSpan`, `setFxSpan` and `fxOn` in `model.js`.
 Call `app.live()` while a control is dragged and `app.commit()` once when it is finished (that is one undo step).
 The database name `horizon-cut` stays as it is, or saved projects are lost.
 

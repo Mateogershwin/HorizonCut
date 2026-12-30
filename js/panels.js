@@ -90,9 +90,11 @@
       }
       p.root.append(tabs);
       const lengths = el('div'), power = el('div');
-      p.slider(lengths, 'Length', 0.1, 3, 0.1, ...p.num('animDur'), sec, 0.6);
+      p.slider(lengths, 'Length', 0.1, () => Math.max(0.5, Math.min(10, p.c.dur)), 0.1, ...p.num('animDur'), sec, 0.6);
       p.slider(power, 'Strength', 0.05, 1, 0.05, ...p.num('animPower'), pct, 0.5);
-      p.root.append(lengths, power);
+      const stops = el('div');
+      p.slider(stops, 'Lasts', 0.3, () => Math.max(0.5, Math.min(10, p.c.dur)), 0.1, ...p.num('animStop'), sec, 1.6);
+      p.root.append(lengths, power, stops);
       const libs = {};
       const pick = (k) => (id) => {
         const c = p.c;
@@ -118,6 +120,8 @@
         for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
         lengths.hidden = mode === 'animLoop';
         power.hidden = mode !== 'animLoop';
+        const move = HC.motion.loops[p.c.animLoop];
+        stops.hidden = power.hidden || !move || move.cat !== 'Then stop';
         libs[mode].mark(p.c[mode]);
       });
     });
@@ -137,7 +141,7 @@
       p.root.append(where);
       p.updaters.push(() => { where.textContent = `At the join at ${HC.time(p.c.start, true)}. Click a square between clips to choose another.`; });
       const more = el('div');
-      p.slider(more, 'Length', 0.2, 3, 0.1, () => (p.c.trans ? p.c.trans.dur : 0.8), (v) => { if (p.c.trans) p.c.trans.dur = v; }, sec, 0.8);
+      p.slider(more, 'Length', 0.2, () => { const b = M.before(app.project, p.c); return Math.max(0.5, Math.min(6, p.c.dur, b ? b.dur : 6)); }, 0.1, () => (p.c.trans ? p.c.trans.dur : 0.8), (v) => { if (p.c.trans) p.c.trans.dur = v; }, sec, 0.8);
       const all = el('button', 'wide', 'Use on every join');
       all.onclick = () => {
         const t = p.c.trans;

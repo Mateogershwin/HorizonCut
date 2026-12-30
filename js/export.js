@@ -170,6 +170,7 @@
         const source = (c) => (c.kind === 'image' ? HC.media.store.get(c.mediaId).img : els.get(c.id));
         for (const c of cutouts) {
           if (t < c.start - 1e-6 || t >= lasts.get(c.id) - 1e-6) masks.delete(c.id);
+          else if (!HC.fx.needsPerson(c, t - c.start)) continue;
           else if (c.kind === 'video' || !masks.has(c.id)) masks.set(c.id, await HC.ai.person(source(c)));
         }
         HC.render.draw(ctx, p, t, source, (c) => masks.get(c.id));

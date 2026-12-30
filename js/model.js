@@ -68,8 +68,10 @@
         x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, fit: 'contain',
         brightness: 1, contrast: 1, saturation: 1, warmth: 0, blur: 0,
         animIn: 'none', animOut: 'none', animDur: 0.6, animLoop: 'none', animPower: 0.5,
+        animStop: 1.6, // seconds until a "then stop" move is still
         trans: null, // {type, dur}: how this clip takes over from the one touching its start
         fx: {}, // effect id -> amount 0..1
+        fxAt: {}, // effect id -> {from, len} in seconds from the clip's start; missing means the whole clip
         crop: { l: 0, t: 0, r: 0, b: 0 }, // share cut from each side
       });
     }
@@ -143,6 +145,7 @@
       right.animIn = 'none';
       c.animOut = 'none';
     }
+    if (right.fxAt) for (const k of Object.keys(right.fxAt)) right.fxAt[k].from -= c.dur;
     p.clips.push(right);
     return right;
   }
@@ -157,6 +160,7 @@
     if (isTimed(c)) min = Math.max(min, c.start - c.in / c.speed);
     t = Math.min(Math.max(t, min), end - MIN_DUR);
     if (isTimed(c)) c.in = Math.max(0, c.in + (t - c.start) * c.speed);
+    if (c.fxAt) for (const k of Object.keys(c.fxAt)) c.fxAt[k].from -= t - c.start; // effects stay over the same footage
     c.start = t;
     c.dur = end - t;
   }
@@ -183,6 +187,10 @@
     const c = getClip(p, id);
     const oldEnd = clipEnd(c);
     c.dur = Math.max(MIN_DUR, (c.dur * c.speed) / speed);
+    for (const at of Object.values(c.fxAt || {})) {
+      at.from *= c.speed / speed;
+      at.len *= c.speed / speed;
+    }
     c.speed = speed;
     const shift = clipEnd(c) - oldEnd;
     for (const o of p.clips) {
@@ -201,6 +209,28 @@
     for (const o of p.clips) {
       if (o.track === c.track && o.id !== id && o.start >= oldEnd - EPS) o.start = Math.max(0, o.start + shift);
     }
+  }
+
+  /** When an effect runs, as [from, to] in seconds from the clip's start. */
+  function fxSpan(c, id) {
+    const at = c.fxAt && c.fxAt[id];
+    if (!at) return [0, c.dur];
+    const from = Math.min(Math.max(0, at.from), Math.max(0, c.dur - MIN_DUR));
+    return [from, Math.max(from + MIN_DUR, Math.min(c.dur, at.from + at.len))];
+  }
+  /** Sets when an effect runs. Covering everything goes back to "whole clip". */
+  function setFxSpan(c, id, from, to) {
+    from = Math.min(Math.max(0, from), Math.max(0, c.dur - MIN_DUR));
+    to = Math.min(c.dur, Math.max(from + MIN_DUR, to));
+    if (from < 0.02 && to > c.dur - 0.02) delete c.fxAt[id];
+    else c.fxAt[id] = { from, len: to - from };
+  }
+  /** Is the effect showing `local` seconds into the clip? One that reaches the end carries on through a transition. */
+  function fxOn(c, id, local) {
+    if (!c.fxAt || !c.fxAt[id]) return true;
+    const at = c.fxAt[id];
+    if (at.from >= c.dur || at.from + at.len <= 0) return false; // trimmed away
+    return local >= at.from - EPS && (local < at.from + at.len - EPS || at.from + at.len >= c.dur - 0.02);
   }
 
   const mainTrack = (p) => p.tracks.filter((t) => t.type === 'visual').pop();
@@ -395,7 +425,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

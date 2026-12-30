@@ -190,18 +190,18 @@
   L('Shake on the beat', 'Shake', (t, p) => { const e = Math.exp(-6 * (t % 0.6)); return { s: 1 + p * 0.1, dx: p * 0.12 * e * sin(t * 60), dy: p * 0.1 * e * cos(t * 53) }; }, 'music');
   L('Jitter', 'Shake', (t, p) => { const f = floor(t * 14); return { s: 1 + p * 0.06, dx: (rnd(f) - 0.5) * p * 0.05, dy: (rnd(f + 50) - 0.5) * p * 0.05 }; }, 'nervous');
   // Lively at the start of the clip, then perfectly still.
-  const calmBy = (t, end = 1.6) => (t < end ? pow(1 - t / end, 2) : 0);
-  const S = (name, f, tags = '') => L(name, 'Then stop', f, 'settle ends still ' + tags);
-  S('Bounce then stop', (t, p) => ({ dy: -p * 0.5 * calmBy(t) * abs(sin(t * 7.5)) }), 'up down');
-  S('Bounce and shake then stop', (t, p) => { const e = calmBy(t); return { s: 1 + p * 0.12 * e, dy: -p * 0.45 * e * abs(sin(t * 7.5)) + p * 0.05 * e * sin(t * 55), rot: p * 0.08 * e * sin(t * 40) }; }, 'up down');
-  S('Shake up and down then stop', (t, p) => ({ s: 1 + p * 0.1 * calmBy(t), dy: p * 0.22 * calmBy(t) * sin(t * 34) }));
-  S('Shake sideways then stop', (t, p) => ({ s: 1 + p * 0.1 * calmBy(t), dx: p * 0.2 * calmBy(t) * sin(t * 34) }));
-  S('Hard shake then stop', (t, p) => { const e = calmBy(t, 1.2); return { s: 1 + p * 0.3 * e, dx: p * 0.25 * e * wob(t, 47, 9), dy: p * 0.25 * e * wob(t + 2, 41, 8), rot: p * 0.2 * e * sin(t * 37) }; }, 'impact earthquake');
-  S('Zoom bounce then stop', (t, p) => ({ s: 1 + p * 0.6 * calmBy(t) * abs(cos(t * 8)) }), 'pulse');
-  S('Wiggle then stop', (t, p) => ({ rot: p * 0.5 * calmBy(t) * sin(t * 18) }));
-  S('Swing then stop', (t, p) => ({ rot: p * 0.9 * calmBy(t, 2.4) * sin(t * 6) }), 'pendulum');
-  S('Jelly then stop', (t, p) => { const q = p * 0.5 * calmBy(t) * sin(t * 16); return { sx: 1 + q, sy: 1 - q }; }, 'wobble');
-  S('Drop and settle', (t, p) => { const e = calmBy(t, 1.4), q = p * 0.35 * e * abs(sin(t * 9)); return { dy: -p * 0.6 * e * abs(cos(t * 9)), sx: 1 + q, sy: 1 - q }; }, 'fall bounce');
+  const calmBy = (z) => (z < 1 ? pow(1 - z, 2) : 0); // z: 0 at the start, 1 when it should be still
+  const S = (name, f, tags = '') => L(name, 'Then stop', (t, p, q, len = 1.6) => f(t, p, t / len), 'settle ends still ' + tags);
+  S('Bounce then stop', (t, p, z) => ({ dy: -p * 0.5 * calmBy(z) * abs(sin(t * 7.5)) }), 'up down');
+  S('Bounce and shake then stop', (t, p, z) => { const e = calmBy(z); return { s: 1 + p * 0.12 * e, dy: -p * 0.45 * e * abs(sin(t * 7.5)) + p * 0.05 * e * sin(t * 55), rot: p * 0.08 * e * sin(t * 40) }; }, 'up down');
+  S('Shake up and down then stop', (t, p, z) => ({ s: 1 + p * 0.1 * calmBy(z), dy: p * 0.22 * calmBy(z) * sin(t * 34) }));
+  S('Shake sideways then stop', (t, p, z) => ({ s: 1 + p * 0.1 * calmBy(z), dx: p * 0.2 * calmBy(z) * sin(t * 34) }));
+  S('Hard shake then stop', (t, p, z) => { const e = calmBy(z); return { s: 1 + p * 0.3 * e, dx: p * 0.25 * e * wob(t, 47, 9), dy: p * 0.25 * e * wob(t + 2, 41, 8), rot: p * 0.2 * e * sin(t * 37) }; }, 'impact earthquake');
+  S('Zoom bounce then stop', (t, p, z) => ({ s: 1 + p * 0.6 * calmBy(z) * abs(cos(t * 8)) }), 'pulse');
+  S('Wiggle then stop', (t, p, z) => ({ rot: p * 0.5 * calmBy(z) * sin(t * 18) }));
+  S('Swing then stop', (t, p, z) => ({ rot: p * 0.9 * calmBy(z) * sin(t * 6) }), 'pendulum');
+  S('Jelly then stop', (t, p, z) => { const q = p * 0.5 * calmBy(z) * sin(t * 16); return { sx: 1 + q, sy: 1 - q }; }, 'wobble');
+  S('Drop and settle', (t, p, z) => { const e = calmBy(z), q = p * 0.35 * e * abs(sin(t * 9)); return { dy: -p * 0.6 * e * abs(cos(t * 9)), sx: 1 + q, sy: 1 - q }; }, 'fall bounce');
 
   L('Slow zoom in', 'Zoom', (t, p, q) => ({ s: 1 + p * 0.7 * q }));
   L('Slow zoom out', 'Zoom', (t, p, q) => ({ s: 1 + p * 0.7 * (1 - q) }));
@@ -385,8 +385,9 @@
   function forClip(c, t, skipIn, skipOut) {
     let m = full({});
     const loop = loops[c.animLoop];
-    if (loop) m = join(m, loop.f(max(0, t - c.start), c.animPower, clamp((t - c.start) / c.dur)));
-    const d = min(c.animDur, c.dur / 2);
+    if (loop) m = join(m, loop.f(max(0, t - c.start), c.animPower, clamp((t - c.start) / c.dur), c.animStop));
+    const both = c.animIn !== 'none' && c.animOut !== 'none';
+    const d = min(c.animDur, both ? c.dur / 2 : c.dur);
     const a = anims[OLD[c.animIn] || c.animIn], b = anims[OLD[c.animOut] || c.animOut];
     const ka = (t - c.start) / d, kb = (c.start + c.dur - t) / d;
     if (a && !skipIn && ka < 1) m = join(m, a.f(clamp(ka)));

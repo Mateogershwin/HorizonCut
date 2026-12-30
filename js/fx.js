@@ -481,10 +481,11 @@
   ];
   const byId = Object.fromEntries(LIST.map((e) => [e.id, e]));
 
-  const active = (clip) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined).map((e) => [e, clip.fx[e.id]]);
+  /** Effects on a clip; with `local` (seconds into the clip), only those running then. */
+  const active = (clip, local) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined && (local === undefined || HC.model.fxOn(clip, e.id, local))).map((e) => [e, clip.fx[e.id]]);
   /** [[id, amount]] -> what process() takes. Used by transitions. */
   const named = (list) => (list || []).map(([id, amount]) => [byId[id], amount]);
-  const needsPerson = (clip) => active(clip).some(([e]) => e.person);
+  const needsPerson = (clip, local) => active(clip, local).some(([e]) => e.person);
 
   /** Draws `src` (cropped to `cut`, as shares of its size) at pw x ph with the effects applied. */
   function process(src, [sw, sh], cut, pw, ph, fx, t, maskCanvas) {

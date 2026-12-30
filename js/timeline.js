@@ -151,6 +151,31 @@
       });
     }
 
+    grabFx(e, clip, id, mode) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const app = this.app;
+      app.select(clip.id);
+      const [a, b] = M.fxSpan(clip, id), x0 = e.clientX;
+      let moved = false;
+      this.track((ev) => {
+        if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+        moved = true;
+        const c = M.getClip(app.project, clip.id);
+        if (!c) return;
+        let d = (ev.clientX - x0) / this.zoom;
+        if (mode === 'move') {
+          d = Math.min(c.dur - b, Math.max(-a, d));
+          M.setFxSpan(c, id, a + d, b + d);
+        } else if (mode === 'left') M.setFxSpan(c, id, Math.min(a + d, b - M.MIN_DUR), b);
+        else M.setFxSpan(c, id, a, b + d);
+        this.render();
+        app.refreshPanel();
+        app.player.refresh();
+      }, () => { if (moved) app.commit(); });
+    }
+
     showSnap(t) {
       this.dom.snap.hidden = t === null;
       if (t !== null) this.dom.snap.style.left = this.x(t) + 'px';
@@ -222,6 +247,23 @@
         n.append(h);
       }
       n.addEventListener('pointerdown', (e) => this.grab(e, c, 'move'));
+      // One bar for each effect: drag its ends to make it shorter or longer, or drag it along.
+      if (media && w > 40) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
+        const [a, b] = M.fxSpan(c, fx.id);
+        const bar = el('div', 'fx-bar', fx.name);
+        bar.dataset.fx = fx.id;
+        bar.style.left = a * this.zoom + 'px';
+        bar.style.width = Math.max(10, (b - a) * this.zoom) + 'px';
+        bar.style.bottom = i * 13 + 1 + 'px';
+        bar.title = `${fx.name}: ${(b - a).toFixed(1)}s. Drag an end to change how long it lasts.`;
+        for (const side of ['left', 'right']) {
+          const h = el('i', side);
+          h.addEventListener('pointerdown', (e) => this.grabFx(e, c, fx.id, side));
+          bar.append(h);
+        }
+        bar.addEventListener('pointerdown', (e) => this.grabFx(e, c, fx.id, 'move'));
+        n.append(bar);
+      });
       return n;
     }
 

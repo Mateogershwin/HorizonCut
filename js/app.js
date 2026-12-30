@@ -36,6 +36,8 @@
       this.refresh();
     },
 
+    refreshPanel: () => inspector.render(),
+
     /** A finished change to a clip's settings: make sure it can be seen, then commit. */
     change(clip) {
       if (clip && this.project.clips.includes(clip)) this.selected = clip.id;
@@ -104,7 +106,7 @@
       const c = this.fxTarget();
       if (!c) { toast('Click a video or photo on the timeline first, then pick an effect.'); return; }
       if (c.fx[id] === undefined) c.fx[id] = HC.fx.DEFAULT;
-      else delete c.fx[id];
+      else { delete c.fx[id]; delete c.fxAt[id]; }
       this.selected = c.id;
       if (player.t < c.start || player.t >= M.clipEnd(c)) player.seek(c.start);
       this.commit();

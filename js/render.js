@@ -160,9 +160,13 @@
     const src = clip.mediaId ? source(clip) : null;
     if (clip.mediaId && !src) return;
     const l = layout(p, clip), b = box(p, clip);
-    const fx = clip.mediaId ? HC.fx.active(clip).concat(HC.fx.named(mod && mod.fx)) : [];
+    const fx = clip.mediaId ? HC.fx.active(clip, t - clip.start).concat(HC.fx.named(mod && mod.fx)) : [];
     const move = { dx: 0, dy: 0, rot: 0, scale: 1 };
-    for (const [e, amt] of fx) if (e.move) e.move(move, amt, t - clip.start, clip.dur);
+    for (const [e, amt] of fx) {
+      if (!e.move) continue;
+      const [from, to] = M.fxSpan(clip, e.id);
+      e.move(move, amt, t - clip.start - from, to - from);
+    }
     const own = HC.motion.forClip(clip, t, !!mod, !!mod);
 
     ctx.save();
@@ -194,7 +198,7 @@
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
     const c = clip.crop;
     const cut = [c.l, c.t, 1 - c.l - c.r, 1 - c.t - c.b];
-    if (framed(p, clip) && !clip.fx.airemove) {
+    if (framed(p, clip) && !fx.some(([e]) => e.id === 'airemove')) {
       const path = new Path2D();
       path.roundRect(-l.w / 2, -l.h / 2, l.w, l.h, p.corners * Math.min(...M.size(p)));
       const filter = ctx.filter;
@@ -217,7 +221,7 @@
     // Effects work at the size the clip appears on screen, within reason.
     let q = k * clip.scale;
     q = Math.min(q, (1.25 * Math.max(ctx.canvas.width, ctx.canvas.height)) / Math.max(l.w, l.h));
-    const mask = HC.fx.needsPerson(clip) && maskOf ? maskOf(clip, src) : null;
+    const mask = fx.some(([e]) => e.person) && maskOf ? maskOf(clip, src) : null;
     const done = HC.fx.process(src, [sw, sh], cut, Math.max(2, Math.round(l.w * q)), Math.max(2, Math.round(l.h * q)), fx, t - clip.start, mask);
     ctx.drawImage(done, -l.w / 2, -l.h / 2, l.w, l.h);
   }

@@ -98,6 +98,28 @@ with sync_playwright() as pw:
     assert counts[0] >= 100 and counts[2] >= 100
     assert not bad, bad
 
+    # --- an effect can cover part of a clip, set by dragging its bar ---
+    page.evaluate("(() => { const c = HC.app.project.clips[2]; c.fx = { cinema: 1 }; HC.app.select(c.id); HC.app.commit(); HC.app.timeline.fit(); })()")
+    bar = page.locator(".fx-bar").first
+    b = bar.bounding_box()
+    page.mouse.move(b["x"] + b["width"] - 3, b["y"] + 6)
+    page.mouse.down()
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + 6, steps=5)
+    page.mouse.up()
+    at = page.evaluate("HC.app.project.clips[2].fxAt.cinema")
+    assert at["from"] < 0.05 and 1.7 < at["len"] < 2.3, at
+    page.evaluate("HC.app.player.seek(HC.app.project.clips[2].start + 1)")
+    page.wait_for_timeout(200)
+    assert sum(page.evaluate("px(640, 40)")) < 30  # black bar
+    page.screenshot(path=out / "t9-effect-length.png")
+    page.evaluate("HC.app.player.seek(HC.app.project.clips[2].start + 3)")
+    page.wait_for_timeout(200)
+    assert sum(page.evaluate("px(640, 40)")) > 200  # effect over
+    lasts = page.locator(".fx-when input").nth(1)
+    lasts.evaluate("e => { e.value = e.max; e.oninput(); e.onchange(); }")
+    assert page.evaluate("HC.app.project.clips[2].fxAt.cinema === undefined")
+    page.evaluate("(() => { const c = HC.app.project.clips[2]; c.fx = {}; HC.app.commit(); })()")
+
     # --- the sidebar, by hand ---
     page.click(".cut >> nth=0")
     page.fill("#panel-transitions .search", "shake")
