@@ -95,3 +95,32 @@ test('history undoes and redoes', () => {
   assert.equal(h.redo().clips.length, 1);
   assert.equal(h.redo(), null);
 });
+
+test('longer clips push the rest along; sound stops at its end', () => {
+  const { p, add } = setup();
+  const a = add(0, 4);
+  const b = add(4, 2);
+  M.setLength(p, a.id, 12); // 10s of footage, then a held frame
+  assert.equal(a.dur, 12);
+  assert.equal(b.start, 12);
+  M.setLength(p, a.id, 3);
+  assert.equal(b.start, 3);
+  const s = M.newClip('audio', { mediaId: 'm', track: 'a1', dur: 4, in: 1 });
+  p.clips.push(s);
+  M.setLength(p, s.id, 60);
+  assert.equal(s.dur, 9);
+});
+
+test('old projects gain the newer settings', () => {
+  const p = M.newProject();
+  const c = M.newClip('image', { dur: 2 });
+  delete c.fx;
+  delete c.crop;
+  delete p.frame;
+  p.clips.push(c);
+  const q = M.upgrade(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(q.clips[0].fx, {});
+  assert.equal(q.clips[0].crop.l, 0);
+  assert.equal(q.frame, 0);
+  assert.equal(q.clips[0].id, c.id);
+});

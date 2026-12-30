@@ -149,17 +149,38 @@
     });
   }
   const saveFile = (id) => tx('files', 'readwrite', (o) => o.put(store.get(id).file, id));
-  const saveProject = (p) => tx('projects', 'readwrite', (o) => o.put(JSON.stringify(p), 'current'));
+  const saveProject = (p, thumb) => tx('projects', 'readwrite', (o) => o.put({
+    id: p.id, name: p.name, updated: Date.now(), duration: HC.model.duration(p), thumb, media: p.media.map((m) => m.id),
+    data: JSON.stringify(p),
+  }, p.id));
 
-  /** Returns the saved project, or null. Media whose file has gone missing is dropped. */
-  async function restore() {
-    const json = await tx('projects', 'readonly', (o) => o.get('current'));
-    const p = json ? JSON.parse(json) : null;
-    const keep = new Set(p ? p.media.map((m) => m.id) : []);
-    for (const id of await tx('files', 'readonly', (o) => o.getAllKeys())) {
-      if (!keep.has(id)) await tx('files', 'readwrite', (o) => o.delete(id));
+  /** Saved projects, newest first. Also clears out files that no project uses. */
+  async function listProjects() {
+    const old = await tx('projects', 'readonly', (o) => o.get('current')); // the first beta kept only one
+    if (old) {
+      const p = HC.model.upgrade(JSON.parse(old));
+      if (p.media.length || p.clips.length) await saveProject(p, '');
+      await tx('projects', 'readwrite', (o) => o.delete('current'));
     }
-    if (!p) return null;
+    const all = await tx('projects', 'readonly', (o) => o.getAll());
+    const keep = new Set(all.flatMap((r) => r.media));
+    for (const id of await tx('files', 'readonly', (o) => o.getAllKeys())) {
+      if (!keep.has(id) && !store.has(id)) await tx('files', 'readwrite', (o) => o.delete(id));
+    }
+    return all.sort((a, b) => b.updated - a.updated);
+  }
+  const removeProject = (id) => tx('projects', 'readwrite', (o) => o.delete(id));
+
+  function unload() {
+    for (const s of store.values()) URL.revokeObjectURL(s.url);
+    store.clear();
+  }
+
+  /** Loads a project and its files. Media whose file has gone missing is dropped. */
+  async function openProject(id) {
+    const row = await tx('projects', 'readonly', (o) => o.get(id));
+    const p = HC.model.upgrade(JSON.parse(row.data));
+    unload();
     for (const m of p.media) {
       const file = await tx('files', 'readonly', (o) => o.get(m.id));
       if (!file) continue;
@@ -176,5 +197,5 @@
     return p;
   }
 
-  HC.media = { store, importFile, analyse, seek, once, saveFile, saveProject, restore, THUMB_H, PEAKS_PER_SEC };
+  HC.media = { store, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, unload, THUMB_H, PEAKS_PER_SEC };
 })(globalThis.HC);

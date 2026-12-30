@@ -8,12 +8,33 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="at-home">
+<div id="home">
+  <header>
+    <div class="brand"><img src="icon.svg" alt="" width="24" height="24"><strong>HorizonCut</strong><span class="beta">Early beta</span></div>
+    <a class="source" href="https://github.com/Mateogershwin/HorizonCut">Source on GitHub</a>
+  </header>
+  <div class="home-body">
+    <section>
+      <h1>Start a new video</h1>
+      <p class="hint">Where will you post it? You can change this later.</p>
+      <div id="sizes"></div>
+    </section>
+    <section id="projects-section" hidden>
+      <h2>Your projects</h2>
+      <div id="projects"></div>
+    </section>
+    <div id="home-fx"></div>
+    <p class="hint">More effects are in the editor's Effects tab.</p>
+    <input id="quick-file" type="file" accept="video/*,image/*,.mkv,.mov" hidden>
+  </div>
+</div>
+
+<div id="editor">
 <header>
-  <div class="brand"><img src="icon.svg" alt="" width="24" height="24"><strong>HorizonCut</strong><span class="beta">Early beta</span></div>
+  <button id="go-home" class="brand" aria-label="Back to home"><img src="icon.svg" alt="" width="24" height="24">Home</button>
   <input id="name" aria-label="Project name" spellcheck="false" maxlength="80">
   <span id="saved" role="status"></span>
-  <button id="new">New</button>
   <button id="export" class="primary">Export</button>
 </header>
 
@@ -22,6 +43,7 @@
     <div role="tablist" aria-label="Library">
       <button role="tab" aria-selected="true" aria-controls="panel-media">Media</button>
       <button role="tab" aria-selected="false" aria-controls="panel-text">Text</button>
+      <button role="tab" aria-selected="false" aria-controls="panel-fx">Effects</button>
     </div>
     <div id="panel-media" role="tabpanel" aria-label="Media">
       <button id="import" class="wide">Import files</button>
@@ -31,6 +53,10 @@
     <div id="panel-text" role="tabpanel" aria-label="Text" hidden>
       <p class="hint">Adds text where the playhead is.</p>
       <div id="presets"></div>
+    </div>
+    <div id="panel-fx" role="tabpanel" aria-label="Effects" hidden>
+      <p class="hint">Click to add to the selected clip. Click again to remove.</p>
+      <div id="fx-groups"></div>
     </div>
   </aside>
 
@@ -42,9 +68,11 @@
         <i class="handle nw"></i><i class="handle ne"></i><i class="handle sw"></i><i class="handle se"></i>
       </div>
       <div id="stage-empty">
+        <ol class="steps"><li>Import your clips</li><li>Cut and arrange them below</li><li>Press Export</li></ol>
         <p id="stage-empty-text"></p>
         <button id="stage-import">Import files</button>
       </div>
+      <div id="ai-busy" role="status" hidden>Loading the AI model…</div>
     </div>
   </section>
 
@@ -67,8 +95,6 @@
       <span id="time"></span>
     </div>
     <div class="set right">
-      <button id="add-visual" title="Add a video track">+ Video track</button>
-      <button id="add-audio" title="Add an audio track">+ Audio track</button>
       <button id="fit" title="Fit the whole project">Fit</button>
       <input id="zoom" type="range" step="0.01" aria-label="Timeline zoom">
     </div>
@@ -86,12 +112,26 @@
   </div>
 </section>
 
-<dialog id="new-dialog" aria-labelledby="new-title">
+</div>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
   <form method="dialog">
-    <h2 id="new-title">Start a new project?</h2>
-    <p>This clears the current project from this browser. Your original files aren't touched.</p>
-    <div class="row-end"><button value="">Keep editing</button><button value="yes" class="primary">Start new</button></div>
+    <h2 id="delete-title">Delete this project?</h2>
+    <p><strong id="delete-name"></strong> will be gone for good. Your original files aren't touched.</p>
+    <div class="row-end"><button value="">Keep it</button><button value="yes" class="primary">Delete</button></div>
   </form>
+</dialog>
+
+<dialog id="crop-dialog" aria-labelledby="crop-title">
+  <h2 id="crop-title">Crop</h2>
+  <div id="crop-shapes" class="shapes"></div>
+  <div class="crop-hold">
+    <div id="crop-area">
+      <canvas id="crop-pic"></canvas>
+      <div id="crop-box"><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
+    </div>
+  </div>
+  <div class="row-end"><button id="crop-reset">Reset</button><button data-close>Cancel</button><button id="crop-apply" class="primary">Crop</button></div>
 </dialog>
 
 <dialog id="export-dialog" aria-labelledby="ex-title">
@@ -123,10 +163,14 @@
 <script src="js/model.js"></script>
 <script src="js/media.js"></script>
 <script src="js/render.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/player.js"></script>
 <script src="js/export.js"></script>
 <script src="js/timeline.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/inspector.js"></script>
+<script src="js/crop.js"></script>
 <script src="js/app.js"></script>
+<script src="js/home.js"></script>
 </body>
 </html>

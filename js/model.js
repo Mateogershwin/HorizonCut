@@ -20,9 +20,12 @@
   function newProject() {
     return {
       version: 1,
+      id: uid('p'),
       name: 'Untitled project',
       ratio: '16:9',
-      background: '#000000',
+      background: '#000000', // a colour, 'g:<name>' for a gradient, or 'blur' for the blurred main clip
+      frame: 0, // gap around main-track clips, as a share of the short side
+      corners: 0.04,
       media: [], // {id, name, kind: 'video'|'audio'|'image', duration, w, h}
       tracks: [
         // Top of the list is drawn in front.
@@ -54,6 +57,8 @@
         x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, fit: 'contain',
         brightness: 1, contrast: 1, saturation: 1, warmth: 0, blur: 0,
         animIn: 'none', animOut: 'none', animDur: 0.5,
+        fx: {}, // effect id -> amount 0..1
+        crop: { l: 0, t: 0, r: 0, b: 0 }, // share cut from each side
       });
     }
     if (kind === 'text') {
@@ -147,7 +152,10 @@
     for (const o of p.clips) {
       if (o.track === c.track && o.id !== c.id && o.start >= clipEnd(c) - EPS) max = Math.min(max, o.start);
     }
-    if (isTimed(c)) max = Math.min(max, c.start + (getMedia(p, c.mediaId).duration - c.in) / c.speed);
+    if (isTimed(c)) {
+      const footage = c.start + (getMedia(p, c.mediaId).duration - c.in) / c.speed;
+      max = Math.min(max, Math.max(footage, clipEnd(c))); // keep a held last frame
+    }
     return max;
   }
 
@@ -166,6 +174,29 @@
     for (const o of p.clips) {
       if (o.track === c.track && o.id !== id && o.start >= oldEnd - EPS) o.start = Math.max(0, o.start + shift);
     }
+  }
+
+  /** Makes a clip longer or shorter and moves later clips to suit.
+   *  A video asked to outlast its footage holds its last frame; sound can't. */
+  function setLength(p, id, dur) {
+    const c = getClip(p, id);
+    const oldEnd = clipEnd(c);
+    if (c.kind === 'audio') dur = Math.min(dur, (getMedia(p, c.mediaId).duration - c.in) / c.speed);
+    c.dur = Math.max(MIN_DUR, dur);
+    const shift = clipEnd(c) - oldEnd;
+    for (const o of p.clips) {
+      if (o.track === c.track && o.id !== id && o.start >= oldEnd - EPS) o.start = Math.max(0, o.start + shift);
+    }
+  }
+
+  const mainTrack = (p) => p.tracks.filter((t) => t.type === 'visual').pop();
+
+  /** Fills in anything a project saved by an older version lacks. */
+  function upgrade(p) {
+    const fresh = newProject();
+    for (const k of Object.keys(fresh)) if (p[k] === undefined) p[k] = fresh[k];
+    p.clips = p.clips.map((c) => Object.assign(newClip(c.kind), c));
+    return p;
   }
 
   function remove(p, id, closeGap) {
@@ -236,7 +267,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, remove, duplicate, snap, fades, gainAt, sourceTime, History,
+    setSpeed, setLength, mainTrack, upgrade, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;
 })(globalThis);

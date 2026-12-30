@@ -21,6 +21,41 @@
     Mono: { brightness: 1, contrast: 1.15, saturation: 0, warmth: 0 },
   };
 
+  const GRADIENTS = {
+    Sunset: ['#ff9a5c', '#d4546a', '#5b3a7e'],
+    Ocean: ['#7fd4d9', '#2f7fb5', '#1d3f72'],
+    Forest: ['#c5d86d', '#4f9d69', '#1f4e4a'],
+    Berry: ['#f7a1c4', '#a04fb0', '#3d2c8d'],
+    Sand: ['#fbeed3', '#eccb9b', '#cf9b72'],
+    Midnight: ['#4a5a8a', '#232c52', '#0d1126'],
+  };
+
+  const framed = (p, clip) => p.frame > 0 && clip.mediaId && clip.track === M.mainTrack(p).id;
+
+  const tiny = document.createElement('canvas');
+  function background(ctx, p, clip, src) {
+    const [W, H] = M.size(p);
+    ctx.fillStyle = p.background[0] === '#' ? p.background : '#000';
+    if (p.background.startsWith('g:')) {
+      const g = ctx.createLinearGradient(0, 0, W, H);
+      const stops = GRADIENTS[p.background.slice(2)] || ['#000', '#000'];
+      stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
+      ctx.fillStyle = g;
+    }
+    ctx.fillRect(0, 0, W, H);
+    if (p.background !== 'blur' || !src) return;
+    // Blurring a small copy looks the same and is far quicker.
+    tiny.width = 160;
+    tiny.height = Math.round((160 * H) / W);
+    const m = M.getMedia(p, clip.mediaId);
+    const k = Math.max(tiny.width / m.w, tiny.height / m.h) * 1.15;
+    const g = tiny.getContext('2d');
+    g.filter = 'blur(6px) brightness(.75)';
+    g.drawImage(src, (tiny.width - m.w * k) / 2, (tiny.height - m.h * k) / 2, m.w * k, m.h * k);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(tiny, 0, 0, W, H);
+  }
+
   const measure = document.createElement('canvas').getContext('2d');
 
   function textLayout(p, clip) {
@@ -51,8 +86,10 @@
     if (clip.kind === 'text') return textLayout(p, clip);
     const [W, H] = M.size(p);
     const m = M.getMedia(p, clip.mediaId);
-    const k = clip.fit === 'cover' ? Math.max(W / m.w, H / m.h) : Math.min(W / m.w, H / m.h);
-    return { w: m.w * k, h: m.h * k };
+    const w = m.w * (1 - clip.crop.l - clip.crop.r), h = m.h * (1 - clip.crop.t - clip.crop.b);
+    const gap = framed(p, clip) ? p.frame * Math.min(W, H) * 2 : 0;
+    const k = (clip.fit === 'cover' ? Math.max : Math.min)((W - gap) / w, (H - gap) / h);
+    return { w: w * k, h: h * k };
   }
 
   /** On-screen rectangle, ignoring animation: centre, size and rotation. */
@@ -85,31 +122,38 @@
    * @param ctx   2D context whose canvas is any size with the project's shape
    * @param t     time in seconds
    * @param source (clip) => image, video or null when it isn't ready
+   * @param maskOf (clip, src) => person mask for the AI effects, or null
    */
-  function draw(ctx, p, t, source) {
+  function draw(ctx, p, t, source, maskOf) {
     const [W, H] = M.size(p);
     const k = ctx.canvas.width / W;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.globalAlpha = 1;
     ctx.filter = 'none';
-    ctx.fillStyle = p.background;
-    ctx.fillRect(0, 0, W, H);
+    const at = (track) => p.clips.find((c) => c.track === track.id && t >= c.start - 1e-6 && t < M.clipEnd(c) - 1e-6);
+    const main = M.mainTrack(p);
+    const back = !main.off && at(main);
+    background(ctx, p, back, back && back.mediaId ? source(back) : null);
 
     for (let i = p.tracks.length - 1; i >= 0; i--) {
       const track = p.tracks[i];
       if (track.type !== 'visual' || track.off) continue;
-      const clip = p.clips.find((c) => c.track === track.id && t >= c.start - 1e-6 && t < M.clipEnd(c) - 1e-6);
+      const clip = at(track);
       if (!clip) continue;
       const src = clip.kind === 'text' ? null : source(clip);
       if (clip.kind !== 'text' && !src) continue;
 
       const b = box(p, clip);
       const a = animate(clip, t);
+      const fx = clip.mediaId ? HC.fx.active(clip) : [];
+      const move = { dx: 0, dy: 0, rot: 0, scale: 1 };
+      for (const [e, amt] of fx) if (e.move) e.move(move, amt, t - clip.start, clip.dur);
       ctx.save();
       ctx.globalAlpha = clip.opacity * a.alpha;
-      ctx.translate(b.cx + a.dx * W, b.cy + a.dy * H);
+      ctx.translate(b.cx + (a.dx + move.dx) * W, b.cy + (a.dy + move.dy) * H);
       ctx.rotate((b.rot * Math.PI) / 180);
-      ctx.scale(clip.scale * a.scale, clip.scale * a.scale);
+      const z = clip.scale * a.scale;
+      ctx.scale(z, z);
       const f = [];
       if (clip.brightness !== 1) f.push(`brightness(${clip.brightness})`);
       if (clip.contrast !== 1) f.push(`contrast(${clip.contrast})`);
@@ -119,9 +163,42 @@
       if (f.length) ctx.filter = f.join(' ');
       const l = layout(p, clip);
       if (clip.kind === 'text') drawText(ctx, clip.text, l, k * clip.scale);
-      else ctx.drawImage(src, -l.w / 2, -l.h / 2, l.w, l.h);
+      else drawPicture(ctx, p, clip, src, l, k, t, fx, move, maskOf);
       ctx.restore();
     }
+  }
+
+  function drawPicture(ctx, p, clip, src, l, k, t, fx, move, maskOf) {
+    const m = M.getMedia(p, clip.mediaId);
+    const sw = src.videoWidth || src.naturalWidth || m.w, sh = src.videoHeight || src.naturalHeight || m.h;
+    const c = clip.crop;
+    const cut = [c.l, c.t, 1 - c.l - c.r, 1 - c.t - c.b];
+    if (framed(p, clip) && !clip.fx.airemove) {
+      const path = new Path2D();
+      path.roundRect(-l.w / 2, -l.h / 2, l.w, l.h, p.corners * Math.min(...M.size(p)));
+      const filter = ctx.filter;
+      ctx.filter = 'none';
+      ctx.shadowColor = 'rgba(0,0,0,.45)';
+      ctx.shadowBlur = 40 * k;
+      ctx.shadowOffsetY = 14 * k;
+      ctx.fillStyle = '#000';
+      ctx.fill(path);
+      ctx.shadowColor = 'transparent';
+      ctx.filter = filter;
+      ctx.clip(path);
+    }
+    ctx.rotate(move.rot);
+    ctx.scale(move.scale, move.scale);
+    if (!fx.some(([e]) => e.run)) {
+      ctx.drawImage(src, cut[0] * sw, cut[1] * sh, cut[2] * sw, cut[3] * sh, -l.w / 2, -l.h / 2, l.w, l.h);
+      return;
+    }
+    // Effects work at the size the clip appears on screen, within reason.
+    let q = k * clip.scale;
+    q = Math.min(q, (1.25 * Math.max(ctx.canvas.width, ctx.canvas.height)) / Math.max(l.w, l.h));
+    const mask = HC.fx.needsPerson(clip) && maskOf ? maskOf(clip, src) : null;
+    const done = HC.fx.process(src, [sw, sh], cut, Math.max(2, Math.round(l.w * q)), Math.max(2, Math.round(l.h * q)), fx, t - clip.start, mask);
+    ctx.drawImage(done, -l.w / 2, -l.h / 2, l.w, l.h);
   }
 
   function drawText(ctx, t, l, k) {
@@ -155,5 +232,5 @@
     });
   }
 
-  HC.render = { draw, box, FONTS, LOOKS };
+  HC.render = { draw, box, FONTS, LOOKS, GRADIENTS };
 })(globalThis.HC);

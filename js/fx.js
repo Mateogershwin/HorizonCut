@@ -1,0 +1,369 @@
+/* HorizonCut: effects. Each one is a small function of (picture, amount, time), with no
+ * hidden state, so preview and export always match. To add one, add an entry to LIST. */
+(function (HC) {
+  'use strict';
+
+  const make = () => document.createElement('canvas').getContext('2d');
+  let cur = make(), next = make(); // picture so far, and the one being drawn
+  const tmp = make(), tmp2 = make();
+  let w = 0, h = 0, u = 0, mask = null; // u: short side in px
+
+  function reset(g) {
+    if (g.canvas.width !== w || g.canvas.height !== h) {
+      g.canvas.width = w;
+      g.canvas.height = h;
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.filter = 'none';
+    g.imageSmoothingEnabled = true;
+    g.clearRect(0, 0, w, h);
+    return g;
+  }
+  /** Runs `fn` on a clean canvas, which then becomes the picture. */
+  function step(fn) {
+    fn(reset(next), cur.canvas);
+    [cur, next] = [next, cur];
+  }
+  /** Keeps see-through parts of the picture see-through. */
+  function keepShape(g, pic) {
+    g.globalAlpha = 1;
+    g.filter = 'none';
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(pic, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+  }
+  function tinted(pic, color) {
+    const g = reset(tmp);
+    g.drawImage(pic, 0, 0);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = color;
+    g.fillRect(0, 0, w, h);
+    keepShape(g, pic);
+    return g.canvas;
+  }
+  function split(g, pic, d) {
+    g.globalCompositeOperation = 'lighter';
+    g.drawImage(tinted(pic, '#f00'), -d, 0);
+    g.drawImage(tinted(pic, '#0f0'), 0, 0);
+    g.drawImage(tinted(pic, '#00f'), d, 0);
+    g.globalCompositeOperation = 'source-over';
+  }
+  /** Averages several shifted copies. The first is unshifted, so edges stay solid. */
+  function smear(g, pic, n, place) {
+    for (let i = 0; i < n; i++) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1 / (i + 1);
+      g.translate(w / 2, h / 2);
+      place(g, i / (n - 1));
+      g.drawImage(pic, -w / 2, -h / 2);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+  }
+  /** A blurred copy that only shows where `gradient` is solid. */
+  function softPart(pic, amount, gradient) {
+    const g = reset(tmp);
+    g.drawImage(pic, 0, 0);
+    g.filter = `blur(${amount * u * 0.05 + 0.5}px)`;
+    g.drawImage(pic, 0, 0);
+    g.filter = 'none';
+    g.globalCompositeOperation = 'destination-in';
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, w, h);
+    return g.canvas;
+  }
+  function person(pic, g = reset(tmp)) {
+    g.drawImage(mask.canvas, mask.x, mask.y, mask.w, mask.h, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-in';
+    g.drawImage(pic, 0, 0);
+    return g.canvas;
+  }
+  const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
+
+  let grain = null;
+  function grainTile() {
+    if (grain) return grain;
+    const g = make();
+    g.canvas.width = g.canvas.height = 256;
+    const d = g.createImageData(256, 256);
+    for (let i = 0; i < d.data.length; i += 4) {
+      d.data[i] = d.data[i + 1] = d.data[i + 2] = rnd(i) * 255;
+      d.data[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    return (grain = g.canvas);
+  }
+  function vignette(g, amt) {
+    const v = g.createRadialGradient(w / 2, h / 2, u * 0.25, w / 2, h / 2, Math.hypot(w, h) / 2);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, `rgba(0,0,0,${amt})`);
+    g.fillStyle = v;
+    g.fillRect(0, 0, w, h);
+  }
+
+  // Applied in this order. `person: true` needs the AI mask.
+  const LIST = [
+    { id: 'aiblur', name: 'Blur background', group: 'AI', person: true, run: (a) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      g.filter = `blur(${u * (0.005 + a * 0.05)}px)`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      g.drawImage(person(pic), 0, 0);
+    }) },
+    { id: 'aipop', name: 'Colour pop', group: 'AI', person: true, run: (a) => step((g, pic) => {
+      g.filter = `grayscale(${a}) brightness(${1 - a * 0.15})`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      g.drawImage(person(pic), 0, 0);
+    }) },
+    { id: 'aispot', name: 'Spotlight', group: 'AI', person: true, run: (a) => step((g, pic) => {
+      g.filter = `brightness(${1 - a * 0.85})`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      g.drawImage(person(pic), 0, 0);
+    }) },
+    { id: 'aineon', name: 'Neon outline', group: 'AI', person: true, run: (a, t) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      const glow = reset(tmp2);
+      glow.drawImage(mask.canvas, mask.x, mask.y, mask.w, mask.h, 0, 0, w, h);
+      glow.globalCompositeOperation = 'source-in';
+      glow.fillStyle = `hsl(${(20 + t * 40) % 360} 100% 62%)`;
+      glow.fillRect(0, 0, w, h);
+      for (const r of [0.035, 0.012, 0.012]) {
+        g.filter = `blur(${u * r * (0.4 + a)}px)`;
+        g.drawImage(glow.canvas, 0, 0);
+      }
+      keepShape(g, pic);
+      g.drawImage(person(pic), 0, 0);
+    }) },
+
+    { id: 'blur', name: 'Soft blur', group: 'Blur', run: (a) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      g.filter = `blur(${a * u * 0.06}px)`;
+      g.drawImage(pic, 0, 0);
+    }) },
+    { id: 'zoomblur', name: 'Zoom blur', group: 'Blur', run: (a) => step((g, pic) =>
+      smear(g, pic, 16, (c, k) => c.scale(1 + k * a * 0.4, 1 + k * a * 0.4))) },
+    { id: 'motionblur', name: 'Speed blur', group: 'Blur', run: (a) => step((g, pic) =>
+      smear(g, pic, 16, (c, k) => c.translate((k ? k - 0.5 : 0) * a * w * 0.22, 0))) },
+    { id: 'spinblur', name: 'Spin blur', group: 'Blur', run: (a) => step((g, pic) =>
+      smear(g, pic, 16, (c, k) => c.rotate((k ? k - 0.5 : 0) * a * 0.4))) },
+    { id: 'edgeblur', name: 'Edge blur', group: 'Blur', run: (a) => step((g, pic) => {
+      const m = g.createRadialGradient(w / 2, h / 2, u * 0.22, w / 2, h / 2, u * 0.62);
+      m.addColorStop(0, 'rgba(0,0,0,0)');
+      m.addColorStop(1, '#000');
+      g.drawImage(pic, 0, 0);
+      g.drawImage(softPart(pic, a, m), 0, 0);
+    }) },
+    { id: 'tilt', name: 'Miniature', group: 'Blur', run: (a) => step((g, pic) => {
+      const m = g.createLinearGradient(0, 0, 0, h);
+      m.addColorStop(0, '#000');
+      m.addColorStop(0.42, 'rgba(0,0,0,0)');
+      m.addColorStop(0.62, 'rgba(0,0,0,0)');
+      m.addColorStop(1, '#000');
+      g.filter = 'saturate(1.25)';
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      g.drawImage(softPart(pic, a, m), 0, 0);
+    }) },
+    { id: 'dream', name: 'Dreamy glow', group: 'Blur', run: (a) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      g.globalCompositeOperation = 'screen';
+      g.globalAlpha = a;
+      g.filter = `blur(${u * 0.025}px) brightness(.9)`;
+      g.drawImage(pic, 0, 0);
+      keepShape(g, pic);
+    }) },
+    { id: 'pixel', name: 'Pixels', group: 'Blur', run: (a) => step((g, pic) => {
+      const px = Math.max(2, u * (0.006 + a * 0.07));
+      const cw = Math.max(1, Math.round(w / px)), ch = Math.max(1, Math.round(h / px));
+      reset(tmp).drawImage(pic, 0, 0, cw, ch);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(tmp.canvas, 0, 0, cw, ch, 0, 0, w, h);
+    }) },
+
+    { id: 'glitch', name: 'Glitch', group: 'Style', run: (a, t) => step((g, pic) => {
+      const f = Math.floor(t * 12);
+      const on = rnd(Math.floor(f / 4)) < 0.65;
+      split(g, pic, on ? (rnd(f) - 0.3) * a * w * 0.05 : a * w * 0.004);
+      if (!on) return;
+      for (let i = 0; i < 6; i++) {
+        const y = rnd(f * 7 + i) * h, sh = (0.02 + rnd(f * 3 + i) * 0.09) * h;
+        g.drawImage(pic, 0, y, w, sh, (rnd(f + i * 13) - 0.5) * a * w * 0.25, y, w, sh);
+      }
+      keepShape(g, pic);
+    }) },
+    { id: 'rgb', name: 'Colour split', group: 'Style', run: (a, t) => step((g, pic) =>
+      split(g, pic, a * w * 0.025 * (0.75 + 0.25 * Math.sin(t * 3)))) },
+    { id: 'vhs', name: 'Old tape', group: 'Style', run: (a, t) => step((g, pic) => {
+      split(g, pic, a * w * 0.008);
+      const line = Math.max(2, Math.round(u / 180));
+      g.fillStyle = `rgba(0,0,0,${0.35 * a})`;
+      for (let y = 0; y < h; y += line * 2) g.fillRect(0, y, w, line);
+      const y = ((t * 0.18) % 1.2 - 0.1) * h, bar = h * 0.07;
+      g.drawImage(pic, 0, y, w, bar, a * w * 0.03, y, w, bar);
+      g.fillStyle = `rgba(255,255,255,${0.16 * a})`;
+      g.fillRect(0, y, w, bar);
+      keepShape(g, pic);
+    }) },
+    { id: 'film', name: 'Old film', group: 'Style', run: (a, t) => step((g, pic) => {
+      g.filter = `sepia(${a * 0.75}) contrast(${1 + a * 0.15})`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      const f = Math.floor(t * 15), z = 256 * Math.max(1, u / 540);
+      g.globalCompositeOperation = 'overlay';
+      g.globalAlpha = a * 0.55;
+      for (let x = -rnd(f) * z; x < w; x += z) for (let y = -rnd(f + 5) * z; y < h; y += z) g.drawImage(grainTile(), x, y, z, z);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      vignette(g, a * 0.7);
+      keepShape(g, pic);
+    }) },
+    { id: 'leak', name: 'Light leak', group: 'Style', run: (a, t) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      g.globalCompositeOperation = 'screen';
+      for (const [s, hue] of [[0.35, 18], [0.23, 45]]) {
+        const x = (0.5 + 0.55 * Math.sin(t * s * 2 + hue)) * w;
+        const l = g.createRadialGradient(x, 0, 0, x, 0, Math.max(w, h) * 0.7);
+        l.addColorStop(0, `hsl(${hue} 100% 55% / ${a * 0.9})`);
+        l.addColorStop(1, `hsl(${hue} 100% 50% / 0)`);
+        g.fillStyle = l;
+        g.fillRect(0, 0, w, h);
+      }
+      keepShape(g, pic);
+    }) },
+    { id: 'vignette', name: 'Dark edges', group: 'Style', run: (a) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      vignette(g, a);
+      keepShape(g, pic);
+    }) },
+    { id: 'mirror', name: 'Mirror', group: 'Style', fixed: true, run: () => step((g, pic) => {
+      g.drawImage(pic, 0, 0, w / 2, h, 0, 0, w / 2, h);
+      g.translate(w, 0);
+      g.scale(-1, 1);
+      g.drawImage(pic, 0, 0, w / 2, h, 0, 0, w / 2, h);
+    }) },
+
+    { id: 'drift', name: 'Slow zoom', group: 'Motion', move: (m, a, t, dur) => { m.scale *= 1 + (a * 0.5 * t) / dur; } },
+    { id: 'pulse', name: 'Beat', group: 'Motion', move: (m, a, t) => { m.scale *= 1 + a * 0.2 * Math.exp(-5 * (t % 0.6)); } },
+    { id: 'shake', name: 'Shake', group: 'Motion', move: (m, a, t) => {
+      m.scale *= 1 + a * 0.1;
+      m.dx += a * 0.022 * Math.sin(t * 31) * Math.cos(t * 7);
+      m.dy += a * 0.022 * Math.cos(t * 27) * Math.sin(t * 5 + 1);
+      m.rot += a * 0.02 * Math.sin(t * 19);
+    } },
+    { id: 'sway', name: 'Sway', group: 'Motion', move: (m, a, t) => {
+      m.scale *= 1 + a * 0.18;
+      m.rot += a * 0.09 * Math.sin(t * 2);
+    } },
+
+    // Last, so everything above is cut out along with the person.
+    { id: 'airemove', name: 'Remove background', group: 'AI', person: true, fixed: true, run: () => step((g, pic) => person(pic, g)) },
+  ];
+  const byId = Object.fromEntries(LIST.map((e) => [e.id, e]));
+
+  const active = (clip) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined).map((e) => [e, clip.fx[e.id]]);
+  const needsPerson = (clip) => active(clip).some(([e]) => e.person);
+
+  /** Draws `src` (cropped to `cut`, as shares of its size) at pw x ph with the effects applied. */
+  function process(src, [sw, sh], cut, pw, ph, fx, t, maskCanvas) {
+    w = pw;
+    h = ph;
+    u = Math.min(w, h);
+    mask = maskCanvas && {
+      canvas: maskCanvas, x: cut[0] * maskCanvas.width, y: cut[1] * maskCanvas.height,
+      w: cut[2] * maskCanvas.width, h: cut[3] * maskCanvas.height,
+    };
+    reset(cur).drawImage(src, cut[0] * sw, cut[1] * sh, cut[2] * sw, cut[3] * sh, 0, 0, w, h);
+    for (const [e, amount] of fx) if (e.run && (!e.person || mask)) e.run(amount, t);
+    return cur.canvas;
+  }
+
+  /* ---------- Sample picture for the effect tiles ---------- */
+  let sample = null;
+  function samplePicture() {
+    if (sample) return sample;
+    const W = 320, H = 180;
+    const pic = make(), who = make();
+    for (const g of [pic, who]) { g.canvas.width = W; g.canvas.height = H; }
+    const sky = pic.createLinearGradient(0, 0, 0, 112);
+    ['#25406b', '#8a5b86', '#f08a5d', '#ffd08a'].forEach((c, i) => sky.addColorStop(i / 3, c));
+    pic.fillStyle = sky;
+    pic.fillRect(0, 0, W, 112);
+    pic.fillStyle = '#fff1c9';
+    pic.beginPath();
+    pic.arc(232, 100, 20, 0, 7);
+    pic.fill();
+    pic.fillStyle = '#54426b';
+    pic.beginPath();
+    pic.moveTo(0, 112);
+    [[40, 78], [78, 100], [120, 66], [170, 112]].forEach((p) => pic.lineTo(...p));
+    pic.fill();
+    pic.fillStyle = '#24506a';
+    pic.fillRect(0, 112, W, 68);
+    pic.fillStyle = '#ffcf8f';
+    for (let i = 0; i < 14; i++) pic.fillRect(232 - 22 + rnd(i) * 30 - i, 115 + i * 4.6, 8 + rnd(i + 9) * 22, 1.6);
+    const figure = (g, coat, hair) => {
+      g.fillStyle = coat;
+      g.beginPath();
+      g.moveTo(92, 180);
+      g.quadraticCurveTo(96, 108, 128, 102);
+      g.lineTo(152, 102);
+      g.quadraticCurveTo(184, 108, 188, 180);
+      g.fill();
+      g.fillStyle = hair;
+      g.beginPath();
+      g.ellipse(140, 78, 19, 24, 0, 0, 7);
+      g.fill();
+    };
+    figure(pic, '#f2c230', '#33221f');
+    figure(who, '#fff', '#fff');
+    return (sample = { pic: pic.canvas, mask: who.canvas, W, H });
+  }
+
+  /** Paints an effect's tile at time t. */
+  function preview(ctx, id, t) {
+    const s = samplePicture();
+    const { width: W, height: H } = ctx.canvas;
+    const e = byId[id];
+    const a = 0.6;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const m = { dx: 0, dy: 0, rot: 0, scale: 1 };
+    if (e.move) e.move(m, a, t % 3, 3);
+    const out = process(s.pic, [s.W, s.H], [0, 0, 1, 1], W, H, [[e, a]], t, s.mask);
+    ctx.translate(W / 2 + m.dx * W, H / 2 + m.dy * H);
+    ctx.rotate(m.rot);
+    ctx.scale(m.scale, m.scale);
+    ctx.drawImage(out, -W / 2, -H / 2);
+  }
+
+  /* ---------- Tiles, used on the home screen and in the editor ---------- */
+  const tiles = new Set();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const seen = new IntersectionObserver((list) => {
+    for (const i of list) i.isIntersecting ? tiles.add(i.target) : tiles.delete(i.target);
+  });
+  function tile(id, onClick) {
+    const b = HC.el('button', 'fx-tile');
+    const c = HC.el('canvas');
+    c.width = 192;
+    c.height = 108;
+    c.dataset.fx = id;
+    b.dataset.fx = id;
+    b.append(c, HC.el('span', '', byId[id].name));
+    b.onclick = onClick;
+    preview(c.getContext('2d'), id, 0.9);
+    seen.observe(c);
+    return b;
+  }
+  setInterval(() => {
+    if (still.matches || document.hidden || document.body.classList.contains('playing') || document.querySelector('dialog[open]')) return;
+    const t = performance.now() / 1000;
+    for (const c of tiles) preview(c.getContext('2d'), c.dataset.fx, t);
+  }, 90);
+
+  HC.fx = { LIST, GROUPS: ['AI', 'Blur', 'Style', 'Motion'], byId, active, needsPerson, process, tile, DEFAULT: 0.5 };
+})(globalThis.HC);

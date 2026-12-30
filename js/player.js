@@ -11,8 +11,10 @@
       this.project = getProject;
       this.t = 0;
       this.playing = false;
-      this.els = new Map(); // clip id -> {el, gain, mediaId}
+      this.els = new Map(); // clip id -> {el, gain}
+      this.masks = new Map(); // clip id -> {canvas, at, busy}
       this.onTick = () => {};
+      this.onError = () => {};
       this.audio = null;
       this.queued = false;
     }
@@ -35,7 +37,23 @@
         if (c.kind === 'image') return s.img;
         const e = this.els.get(c.id);
         return e && e.el.readyState >= 2 ? e.el : null;
-      });
+      }, (c, src) => this.mask(c, src));
+    }
+
+    /** The latest person mask for a clip. Asks for a newer one in the background when needed. */
+    mask(c, src) {
+      let m = this.masks.get(c.id);
+      if (!m) this.masks.set(c.id, (m = { canvas: null, at: null, busy: false }));
+      const at = c.kind === 'image' ? 0 : src.currentTime;
+      if (!m.busy && m.at !== at && !src.seeking) {
+        m.busy = true;
+        HC.ai.person(src).then((canvas) => {
+          m.canvas = canvas;
+          m.at = at;
+          if (!this.playing) this.refresh();
+        }, (e) => { m.at = at; this.onError(e); }).finally(() => { m.busy = false; });
+      }
+      return m.canvas;
     }
 
     seek(t) {
@@ -97,6 +115,7 @@
     drop(id) {
       const e = this.els.get(id);
       this.els.delete(id);
+      this.masks.delete(id);
       e.el.pause();
       e.el.removeAttribute('src');
       e.el.load();
@@ -132,8 +151,9 @@
         const { el, gain } = this.ensure(c);
         if (el.playbackRate !== c.speed) el.playbackRate = c.speed;
         const active = t >= c.start && t < end;
-        const src = active ? M.sourceTime(c, t) : c.in;
-        if (this.playing && active) {
+        const last = M.getMedia(p, c.mediaId).duration - 0.02;
+        const src = Math.min(active ? M.sourceTime(c, t) : c.in, last);
+        if (this.playing && active && src < last) {
           if (gain) gain.gain.value = M.gainAt(c, t);
           if (el.paused) {
             if (Math.abs(el.currentTime - src) > 0.05) el.currentTime = src;
@@ -144,7 +164,7 @@
         } else {
           if (!el.paused) el.pause();
           // One seek at a time; 'seeked' refreshes again and picks up the latest position.
-          if (!el.seeking && t <= end && Math.abs(el.currentTime - src) > 0.005) el.currentTime = src;
+          if (!el.seeking && t <= end && !(el.ended && src >= last) && Math.abs(el.currentTime - src) > 0.005) el.currentTime = src;
         }
       }
       for (const id of [...this.els.keys()]) if (!wanted.has(id)) this.drop(id);

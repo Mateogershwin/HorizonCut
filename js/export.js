@@ -140,6 +140,8 @@
       canvas.height = height;
       const ctx = canvas.getContext('2d', { alpha: false });
       const shown = new Set(p.tracks.filter((t) => t.type === 'visual' && !t.off).map((t) => t.id));
+      const cutouts = p.clips.filter((c) => c.mediaId && shown.has(c.track) && HC.fx.needsPerson(c));
+      const masks = new Map();
       const videos = p.clips.filter((c) => c.kind === 'video' && shown.has(c.track));
 
       for (let i = 0; i < frames; i++) {
@@ -164,7 +166,12 @@
           const last = M.getMedia(p, c.mediaId).duration - 0.01;
           await HC.media.seek(el, Math.max(0, Math.min(M.sourceTime(c, t) + 0.002, last)));
         }));
-        HC.render.draw(ctx, p, t, (c) => (c.kind === 'image' ? HC.media.store.get(c.mediaId).img : els.get(c.id)));
+        const source = (c) => (c.kind === 'image' ? HC.media.store.get(c.mediaId).img : els.get(c.id));
+        for (const c of cutouts) {
+          if (t < c.start - 1e-6 || t >= M.clipEnd(c) - 1e-6) masks.delete(c.id);
+          else if (c.kind === 'video' || !masks.has(c.id)) masks.set(c.id, await HC.ai.person(source(c)));
+        }
+        HC.render.draw(ctx, p, t, source, (c) => masks.get(c.id));
         const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
         ve.encode(frame, { keyFrame: i % (fps * 2) === 0 });
         frame.close();

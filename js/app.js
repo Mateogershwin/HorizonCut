@@ -48,6 +48,67 @@
       player.refresh();
     },
 
+    /** The clip an effect goes on: the selected one, or else the front one at the playhead. */
+    fxTarget() {
+      const p = this.project, t = player.t;
+      const sel = this.selected && M.getClip(p, this.selected);
+      if (sel) return sel.kind === 'video' || sel.kind === 'image' ? sel : null;
+      for (const k of p.tracks) {
+        const c = p.clips.find((o) => o.track === k.id && o.mediaId && o.kind !== 'audio' && t >= o.start && t <= M.clipEnd(o));
+        if (c) return c;
+      }
+      return null;
+    },
+
+    toggleFx(id) {
+      const c = this.fxTarget();
+      if (!c) { toast('Click a video or photo on the timeline first, then pick an effect.'); return; }
+      if (c.fx[id] === undefined) c.fx[id] = HC.fx.DEFAULT;
+      else delete c.fx[id];
+      this.selected = c.id;
+      if (player.t < c.start || player.t >= M.clipEnd(c)) player.seek(c.start);
+      this.commit();
+    },
+
+    crop() {
+      const c = this.fxTarget();
+      if (!c) return;
+      player.pause();
+      const e = player.els.get(c.id);
+      const s = HC.media.store.get(c.mediaId);
+      const src = c.kind === 'image' ? s.img : e && e.el.readyState >= 2 ? e.el : s.thumbs && s.thumbs[0];
+      if (!src) return;
+      const m = M.getMedia(this.project, c.mediaId);
+      HC.crop.open(src, m.w, m.h, c.crop, (crop) => { M.getClip(this.project, c.id).crop = crop; this.commit(); });
+    },
+
+    toast: (msg) => toast(msg),
+    importFiles: (files) => importFiles(files),
+
+    openProject(p) {
+      this.project = p;
+      this.selected = null;
+      history = new M.History(p);
+      $('saved').textContent = '';
+      $('home').hidden = true;
+      document.body.classList.remove('at-home');
+      player.seek(0);
+      this.refresh(true);
+      timeline.fit();
+      for (const m of p.media) HC.media.analyse(m, analysed);
+    },
+
+    async closeProject() {
+      player.pause();
+      if (document.activeElement) document.activeElement.blur(); // finishes a half-typed name or text
+      await saveNow();
+      this.project = M.newProject();
+      this.selected = null;
+      player.t = 0;
+      player.sync(); // lets go of the media elements
+      HC.media.unload();
+    },
+
     onZoom(z) { $('zoom').value = Math.log(z); },
 
     addFromMedia(id, at) {
@@ -109,6 +170,14 @@
 
   /* ---------- Saving ---------- */
   let saveTimer = null;
+  const shot = document.createElement('canvas');
+  function thumbnail() {
+    if (!app.project.clips.length) return '';
+    shot.width = 320;
+    shot.height = Math.round((320 * canvas.height) / canvas.width);
+    shot.getContext('2d').drawImage(canvas, 0, 0, shot.width, shot.height);
+    return shot.toDataURL('image/jpeg', 0.7);
+  }
   let saveWarned = false;
   function saveFailed() {
     $('saved').textContent = 'Not saved';
@@ -118,12 +187,16 @@
   function save() {
     clearTimeout(saveTimer);
     $('saved').textContent = 'Saving…';
-    saveTimer = setTimeout(async () => {
-      try {
-        await HC.media.saveProject(app.project);
-        $('saved').textContent = 'Saved in this browser';
-      } catch (_) { saveFailed(); }
-    }, 400);
+    saveTimer = setTimeout(saveNow, 400);
+  }
+  async function saveNow() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      await HC.media.saveProject(app.project, thumbnail());
+      $('saved').textContent = 'Saved in this browser';
+    } catch (_) { saveFailed(); }
   }
 
   /* ---------- Importing ---------- */
@@ -209,6 +282,7 @@
     document.body.classList.remove('dropping');
     if (!hasFiles(e)) return;
     e.preventDefault();
+    if (document.body.classList.contains('at-home')) app.openProject(M.newProject());
     importFiles([...e.dataTransfer.files]);
   });
   $('file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
@@ -229,6 +303,17 @@
     b.onclick = () => app.addText(preset);
     return b;
   }));
+  $('fx-groups').replaceChildren(...HC.fx.GROUPS.map((group) => {
+    const s = el('section');
+    s.append(el('h3', '', group === 'AI' ? 'AI, for people' : group));
+    const grid = el('div', 'fx-grid');
+    for (const e of HC.fx.LIST) if (e.group === group) grid.append(HC.fx.tile(e.id, () => app.toggleFx(e.id)));
+    s.append(grid);
+    return s;
+  }));
+  HC.ai.onLoading = (on) => { $('ai-busy').hidden = !on; };
+  player.onError = (e) => toast('AI effect failed: ' + e.message);
+
   for (const tab of document.querySelectorAll('[role=tab]')) {
     tab.onclick = () => {
       for (const t of document.querySelectorAll('[role=tab]')) {
@@ -346,6 +431,8 @@
 
   function updateButtons() {
     const none = !app.selected;
+    const c = app.fxTarget();
+    for (const b of $('fx-groups').querySelectorAll('.fx-tile')) b.setAttribute('aria-pressed', String(!!c && c.fx[b.dataset.fx] !== undefined));
     $('undo').disabled = !history.canUndo;
     $('redo').disabled = !history.canRedo;
     $('split').disabled = !splitTarget();
@@ -388,8 +475,6 @@
     fit: () => timeline.fit(),
   };
   for (const id of Object.keys(actions)) $(id).onclick = () => actions[id]();
-  $('add-visual').onclick = () => { M.addTrack(app.project, 'visual'); app.commit(); };
-  $('add-audio').onclick = () => { M.addTrack(app.project, 'audio'); app.commit(); };
   $('zoom').min = Math.log(4);
   $('zoom').max = Math.log(400);
   $('zoom').oninput = (e) => timeline.setZoom(Math.exp(+e.target.value));
@@ -397,23 +482,10 @@
   $('name').onchange = (e) => { app.project.name = e.target.value.trim() || 'Untitled project'; e.target.blur(); app.commit(); };
   $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 
-  $('new').onclick = () => $('new-dialog').showModal();
-  $('new-dialog').onclose = () => {
-    if ($('new-dialog').returnValue !== 'yes') return;
-    $('new-dialog').returnValue = '';
-    player.pause();
-    app.project = M.newProject();
-    app.selected = null;
-    history = new M.History(app.project);
-    save();
-    player.seek(0);
-    app.refresh(true);
-  };
-
   window.addEventListener('keydown', (e) => {
     const n = e.target;
     const typing = n.matches('textarea, select, input:not([type=range]):not([type=color])');
-    if (typing || document.querySelector('dialog[open]')) return;
+    if (typing || document.querySelector('dialog[open]') || document.body.classList.contains('at-home')) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     let run = null;
@@ -481,18 +553,4 @@
   $('ex-cancel').onclick = () => job && job.abort();
   $('export-dialog').onclose = () => job && job.abort();
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close('');
-
-  /* ---------- Start ---------- */
-  HC.ready = (async () => {
-    try {
-      const p = await HC.media.restore();
-      if (p) {
-        app.project = p;
-        history = new M.History(p);
-        for (const m of p.media) HC.media.analyse(m, analysed);
-      }
-    } catch (_) { saveFailed(); }
-    app.refresh(true);
-    timeline.fit();
-  })();
 })(globalThis.HC);

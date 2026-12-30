@@ -3,7 +3,7 @@
 Needs: pip install playwright, Chrome, and ffmpeg/ffprobe on the PATH.
 Run:   python3 tests/e2e.py [folder for screenshots]
 """
-import json, pathlib, subprocess, sys, tempfile
+import json, os, pathlib, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -56,6 +56,7 @@ with sync_playwright() as pw:
     page.evaluate("HC.ready")
     page.screenshot(path=out / "1-empty.png")
 
+    page.click("[data-ratio='16:9']")
     page.set_input_files("#file", [str(out / n) for n in ("a.webm", "tall.webm", "music.wav", "photo.png")])
     page.wait_for_function("document.querySelectorAll('.card').length === 4")
     P = lambda js: page.evaluate("(() => { const p = HC.app.project; const c = p.clips; return " + js + " })()")
@@ -147,12 +148,73 @@ with sync_playwright() as pw:
     n = P("c.length")
     page.reload()
     page.evaluate("HC.ready")
+    page.screenshot(path=out / "4-home.png", full_page=True)
+    page.click(".project-open")
+    page.wait_for_function("!document.body.classList.contains('at-home')")
     assert P("c.length") == n
+
+    # Every effect draws something, and most change the picture.
+    page.evaluate("HC.app.select(null); HC.app.player.seek(HC.app.project.clips.find(k => k.kind === 'image').start + 0.8)")
+    page.click("[aria-controls=panel-fx]")
+    page.wait_for_timeout(400)
+    sums = page.evaluate("""async () => {
+      const app = HC.app, c = app.project.clips.find(k => k.kind === 'image'), cv = document.getElementById('canvas');
+      app.select(c.id);
+      const sum = () => { app.player.draw(); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) >>> 0; return h; };
+      const base = sum(), same = [];
+      for (const e of HC.fx.LIST) { if (e.person) continue; c.fx = { [e.id]: 0.6 }; if (sum() === base) same.push(e.id); }
+      c.fx = {};
+      return same; }""")
+    assert sums == [], sums
+
+    # Crop the photo to a square, frame the project, hold a last frame, then export again.
+    page.click("button.wide:text-is('Crop')")
+    page.click("#crop-shapes >> text=1:1")
+    page.wait_for_timeout(200)
+    page.screenshot(path=out / "5-crop.png")
+    page.click("#crop-apply")
+    crop = P("c.find(k => k.kind === 'image').crop")
+    assert abs(crop["l"] - 0.125) < 0.01 and crop["t"] == 0, crop
+    page.click("[aria-label='One second longer']")
+    page.evaluate("""(() => { const p = HC.app.project, M = HC.model; p.background = 'g:Ocean'; p.frame = 0.1;
+      const last = M.onTrack(p, 'v1').pop(), v = M.onTrack(p, 'v1')[1];
+      M.setLength(p, v.id, 4); v.fx = { blur: 0.5, shake: 0.3 }; last.fx = { zoomblur: 0.5 };
+      HC.app.commit(); HC.app.player.seek(last.start + 0.5); })()""")
+    page.wait_for_timeout(500)
+    page.screenshot(path=out / "6-effects.png")
+    page.click("#export")
+    page.select_option("#ex-size", "480")
+    with page.expect_download(timeout=180000) as d:
+        page.click("#ex-start")
+    mp4b = out / "result2.mp4"
+    d.value.save_as(mp4b)
+    page.click("#ex-done [data-close]")
     page.wait_for_timeout(800)
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(300)
-    page.screenshot(path=out / "4-phone.png", full_page=True)
+    page.screenshot(path=out / "7-phone.png", full_page=True)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+    # The AI effects, on a photo of a person if one is given: PERSON=photo.png
+    if os.environ.get("PERSON"):
+        page.set_viewport_size({"width": 1440, "height": 860})
+        page.click("#go-home")
+        page.wait_for_selector("#home-fx [data-fx=aiblur]")
+        page.set_input_files("#quick-file", os.environ["PERSON"])
+        page.wait_for_timeout(500)
+        page.evaluate("(() => { const c = HC.app.project.clips[0]; c.fx = { aiblur: 0.6, aineon: 0.5 }; HC.app.commit(); })()")
+        page.wait_for_function("[...HC.app.player.masks.values()].some(m => m.canvas)", timeout=60000)
+        page.wait_for_timeout(500)
+        page.click("[aria-controls=panel-fx]")
+        page.screenshot(path=out / "8-ai.png")
+        page.evaluate("(() => { const p = HC.app.project; p.background = 'g:Sunset'; p.clips[0].fx = { airemove: 1 }; HC.app.commit(); })()")
+        page.click("#export")
+        page.select_option("#ex-size", "480")
+        with page.expect_download(timeout=180000) as d:
+            page.click("#ex-start")
+        d.value.save_as(out / "cutout.mp4")
+    errors = [e for e in errors if "gl_context" not in e]
     assert not errors, errors
     ctx.close()
 
@@ -167,6 +229,9 @@ near(pixel(mp4, 0.93, 640, 100), (254, 0, 0))  # last red frames
 near(pixel(mp4, 1.07, 640, 100), (0, 0, 254))  # blue from exactly 1s
 near(pixel(mp4, 3.5, 640, 360), (0, 255, 0))   # tall green clip, centred
 near(pixel(mp4, 3.5, 40, 360), (0, 0, 0))      # with bars at the sides
+near(pixel(mp4b, 4.5, 426, 240), (0, 255, 0))  # held last frame of the green clip
+r, g, b = pixel(mp4b, 4.5, 6, 6)               # gradient showing round the frame
+assert b > 150 and g > 150 and r < 200, (r, g, b)
 assert loudness(mp4, 0.5, 1) > 1000
 assert loudness(mp4, 4, 0.8) < 50              # nothing audible under the photo
 print("all good")
