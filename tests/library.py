@@ -173,6 +173,28 @@ with sync_playwright() as pw:
     page.screenshot(path=out / "t2-animation.png")
     c = page.evaluate("HC.app.project.clips[1]")
     assert c["animOut"] == "full-spin-left" and c["animLoop"] == "shake" and c["animIn"] != "none", c
+    # Clicking a chosen one again turns it off.
+    tile = page.locator("#panel-animation [data-item=earthquake]:visible")
+    for want in ("earthquake", "none"):
+        tile.click()
+        page.wait_for_timeout(150)
+        assert page.evaluate("HC.app.project.clips[1].animLoop") == want
+        assert tile.get_attribute("aria-pressed") == str(want != "none").lower()
+    page.click("[data-mode=animIn]")
+    tile = page.locator("#panel-animation [data-item=hard-shake]:visible")
+    page.fill("#panel-animation .search >> nth=0", "hard shake")
+    for want in ("hard-shake", "none"):
+        tile.click()
+        page.wait_for_timeout(150)
+        assert page.evaluate("HC.app.project.clips[1].animIn") == want
+    page.evaluate("HC.app.player.pause(); HC.app.select(null); HC.app.player.seek(2.9)")
+    page.click("[data-tab=transitions]")
+    tile = page.locator("#panel-transitions [data-item=hard-shake]")
+    for want in ("hard-shake", None):
+        tile.click()
+        page.wait_for_timeout(1900)
+        assert page.evaluate("(HC.app.project.clips[1].trans || {}).type || null") == want
+    page.evaluate("HC.app.project.clips[1].trans = { type: 'shake-and-zoom', dur: 0.8 }; HC.app.commit()")
     page.evaluate("HC.app.player.pause(); HC.app.select(null); HC.app.player.seek(6.5)")
     page.click("[data-tab=stickers]")
     page.click("[aria-label='Add sticker: Star']")

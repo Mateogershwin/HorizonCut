@@ -2,7 +2,7 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
-**Early beta (0.5.1).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.5.2).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 

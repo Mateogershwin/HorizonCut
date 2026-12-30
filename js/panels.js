@@ -25,7 +25,7 @@
       this.none = el('p', 'hint', 'Nothing matches. Try another word, like zoom or shake.');
       this.grid = el('div', 'fx-grid');
       this.tiles = new Map(items.map((i) => {
-        const t = HC.fx.pictureTile(i.name, paint(i), () => pick(i.id), pose);
+        const t = HC.fx.pictureTile(i.name, paint(i), () => pick(i.id === this.current ? 'none' : i.id), pose); // again to turn it off
         t.dataset.item = i.id;
         return [i.id, t];
       }));
@@ -48,6 +48,7 @@
       for (const b of this.cats.children) b.setAttribute('aria-pressed', String(b.textContent === this.cat));
     }
     mark(id) {
+      this.current = id;
       for (const [k, t] of this.tiles) t.setAttribute('aria-pressed', String(k === (id || 'none')));
     }
   }
@@ -101,7 +102,7 @@
         app.selected = c.id;
         c[k] = id;
         app.commit();
-        if (id === 'none') return;
+        if (id === 'none') { player.pause(); return; }
         const end = M.clipEnd(c);
         if (k === 'animIn') player.playPart(c.start, Math.min(end, c.start + c.animDur + 0.5));
         else if (k === 'animOut') player.playPart(Math.max(c.start, end - c.animDur - 0.5), end - 0.02);
@@ -156,8 +157,10 @@
         pick(id) {
           const c = p.c;
           c.trans = id === 'none' ? null : { type: id, dur: c.trans ? c.trans.dur : 0.8 };
+          app.selected = c.id; // stay on this join while the preview plays
           app.commit();
-          if (c.trans) player.playPart(Math.max(0, c.start - 0.5), c.start + c.trans.dur + 0.4);
+          if (!c.trans) player.pause();
+          else player.playPart(Math.max(0, c.start - 0.5), c.start + c.trans.dur + 0.4);
         },
       });
       p.updaters.push(() => lib.mark(p.c.trans && p.c.trans.type));
@@ -169,7 +172,11 @@
       const looks = el('div', 'looks');
       for (const [name, v] of Object.entries(HC.render.LOOKS)) {
         const b = el('button', '', name);
-        b.onclick = () => { Object.assign(p.c, v); app.change(p.c); };
+        b.onclick = () => {
+          const on = Object.keys(v).every((k) => p.c[k] === v[k]);
+          Object.assign(p.c, on ? HC.render.LOOKS.None : v);
+          app.change(p.c);
+        };
         p.updaters.push(() => b.setAttribute('aria-pressed', String(Object.keys(v).every((k) => p.c[k] === v[k]))));
         looks.append(b);
       }
