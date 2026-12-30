@@ -87,8 +87,9 @@
         }
         this.app.player.seek(t);
       };
+      this.app.player.scrubbing = true; // dragging the playhead shows animations as they are
       go(e);
-      this.track(go);
+      this.track(go, () => { this.app.player.scrubbing = false; this.app.player.refresh(); });
     }
 
     /** Follows the pointer until it is released. Escape puts everything back as it was. */

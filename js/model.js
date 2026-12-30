@@ -123,7 +123,7 @@
 
   /** A track in front of the main one with room at this time; adds one if they are all busy. */
   function trackWithRoom(p, type, start, dur) {
-    let list = p.tracks.filter((t) => t.type === type && !t.captions);
+    let list = p.tracks.filter((t) => t.type === type && !t.captions && (!t.off || t === mainTrack(p)));
     if (type === 'visual') list = list.slice(0, -1).reverse();
     return list.find((t) => isFree(p, t.id, start, dur)) || addTrack(p, type);
   }

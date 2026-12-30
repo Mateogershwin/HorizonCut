@@ -22,6 +22,7 @@
       renderPanels();
       updateButtons();
       updateFrame();
+      player.refresh();
     },
 
     /** A change in progress (dragging a slider): show it, don't record it. */
@@ -39,6 +40,7 @@
 
     /** Drops a drag that is still going, back to the last finished change. */
     undoDrag() {
+      player.scrubbing = false;
       $('guide-v').hidden = $('guide-h').hidden = true;
       timeline.showSnap(null);
       this.project = history.current();
@@ -414,6 +416,7 @@
     }
   };
   HC.ai.onLoading = (on) => { $('ai-busy').hidden = !on; };
+  player.editing = () => app.selected;
   player.onError = (e) => toast('AI effect failed: ' + e.message);
 
   for (const t of document.querySelectorAll('[role=tab]')) t.onclick = () => app.openTab(t.dataset.tab);

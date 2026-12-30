@@ -144,6 +144,34 @@ with sync_playwright() as pw:
     page.click("#fx-groups .fx-tile[data-fx=midas]")
     page.click("[data-tab=adjust]")
 
+    # --- new text can be seen straight away, whatever animation it starts with ---
+    page.click("[data-tab=text]")
+    page.evaluate("HC.app.select(null); HC.app.player.seek(0)")
+    page.wait_for_timeout(200)
+    white = lambda: page.evaluate("""() => { HC.app.player.draw(); const c = document.getElementById('canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] > 180 && d[i + 2] > 180) n++; return n; }""")
+    assert white() == 0
+    for i in range(page.locator("#presets button").count()):
+        page.locator("#presets button").nth(i).click()
+        page.keyboard.type("Hello")
+        page.wait_for_timeout(120)
+        assert white() > 300, ("text not visible", i, white())
+        if i == 0:
+            page.screenshot(path=out / "t12-text.png")
+        page.evaluate("document.activeElement.blur()")
+        page.keyboard.press("Delete")
+        page.wait_for_timeout(80)
+        assert white() == 0, i
+    # A photo with a fade in stays visible while it is selected, and still fades when it plays.
+    page.evaluate("(() => { const c = HC.app.project.clips[0]; c.animIn = 'fade'; HC.app.select(c.id); HC.app.commit(); HC.app.player.seek(0); })()")
+    page.wait_for_timeout(200)
+    assert lit()
+    page.evaluate("HC.app.select(null); HC.app.player.draw()")
+    assert not lit()
+    page.evaluate("HC.app.project.clips[0].animIn = 'none'; HC.app.commit()")
+    page.click("[data-tab=adjust]")
+
     # --- Escape lets go of the picture, and cancels a drag that is under way ---
     page.evaluate("(() => { const c = HC.app.project.clips[2]; HC.app.select(c.id); HC.app.player.seek(c.start + 1); })()")
     page.wait_for_timeout(200)

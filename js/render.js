@@ -112,9 +112,10 @@
    * @param ctx   2D context whose canvas is any size with the project's shape
    * @param t     time in seconds
    * @param source (clip) => image, video or null when it isn't ready
+   * @param settled id of a clip to show in full, ignoring its in and out animations and its transition
    * @param maskOf (clip, src) => person mask for the AI effects, or null
    */
-  function draw(ctx, p, t, source, maskOf) {
+  function draw(ctx, p, t, source, maskOf, settled) {
     const [W, H] = M.size(p);
     const k = ctx.canvas.width / W;
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -132,8 +133,8 @@
       if (!clip) continue;
       const tr = M.transOf(p, clip);
       const style = tr && HC.motion.trans[tr.type];
-      if (!style || t >= clip.start + tr.dur) {
-        drawClip(ctx, p, clip, t, k, source, maskOf, null);
+      if (!style || t >= clip.start + tr.dur || clip.id === settled) {
+        drawClip(ctx, p, clip, t, k, source, maskOf, null, clip.id === settled);
         continue;
       }
       const r = style.f(Math.max(0, (t - clip.start) / tr.dur));
@@ -155,7 +156,7 @@
   }
 
   /** @param mod what a transition is doing to this clip, or null */
-  function drawClip(ctx, p, clip, t, k, source, maskOf, mod) {
+  function drawClip(ctx, p, clip, t, k, source, maskOf, mod, still) {
     const [W, H] = M.size(p);
     const src = clip.mediaId ? source(clip) : null;
     if (clip.mediaId && !src) return;
@@ -167,7 +168,7 @@
       const [from, to] = M.fxSpan(clip, e.id);
       e.move(move, amt, t - clip.start - from, to - from);
     }
-    const own = HC.motion.forClip(clip, t, !!mod, !!mod);
+    const own = HC.motion.forClip(clip, t, !!mod || still, !!mod || still);
 
     ctx.save();
     let blur = clip.blur || 0;

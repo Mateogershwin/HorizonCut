@@ -14,6 +14,9 @@
       this.els = new Map(); // clip id -> {el, gain}
       this.masks = new Map(); // clip id -> {canvas, at, busy}
       this.onTick = () => {};
+      this.scrubbing = false;
+      // The clip being edited. While paused it is shown in full, or a fade in would hide it at its first frame.
+      this.editing = () => null;
       this.onError = () => {};
       this.audio = null;
       this.queued = false;
@@ -45,7 +48,7 @@
         if (!s.thumbs || !s.thumbs.length) return null;
         const at = M.sourceTime(c, this.t) / M.getMedia(this.project(), c.mediaId).duration;
         return s.thumbs[Math.min(s.thumbs.length - 1, Math.max(0, Math.floor(at * s.thumbs.length)))];
-      }, (c, src) => this.mask(c, src));
+      }, (c, src) => this.mask(c, src), this.playing || this.scrubbing ? null : this.editing());
     }
 
     /** At the very end, stay on the last frame instead of going blank. */
@@ -139,6 +142,7 @@
     pause() {
       this.playing = false;
       for (const { el } of this.els.values()) el.pause();
+      this.refresh();
       this.onTick(this.t);
     }
 

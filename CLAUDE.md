@@ -22,6 +22,8 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 ## Preview rule
 The picture must never go blank while editing: `player.js` falls back to the last good frame, then a thumbnail, and holds the final frame at the end. Photos are capped at 2560px on import because browsers can fail to draw huge pictures with filters.
 
+While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
+
 ## Project format
 JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), `clips[]`.
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.
