@@ -130,6 +130,124 @@
     g.globalCompositeOperation = 'source-over';
   };
 
+  /* ---------- Gold ---------- */
+  const tmp3 = make(), tmp4 = make();
+  /** The picture recast in polished gold, on tmp3. Light and shade come from the picture itself. */
+  function golden(pic, t) {
+    const d = Math.max(1, u * 0.0035);
+    const edge = reset(tmp4); // a grey relief: raised edges catch the light
+    edge.filter = 'grayscale(1)';
+    edge.drawImage(pic, 0, 0);
+    edge.filter = 'grayscale(1) invert(1)';
+    edge.globalAlpha = 0.5;
+    edge.drawImage(pic, d, d);
+    const g = reset(tmp3);
+    g.filter = 'grayscale(1) contrast(1.25) brightness(1.02)';
+    g.drawImage(pic, 0, 0);
+    g.filter = 'contrast(2.6)';
+    g.globalCompositeOperation = 'overlay';
+    g.drawImage(edge.canvas, 0, 0);
+    g.filter = 'none';
+    tone(g, '#f2a324', 'multiply');
+    tone(g, '#421c02', 'screen');
+    g.globalCompositeOperation = 'overlay';
+    g.globalAlpha = 0.4;
+    g.drawImage(g.canvas, 0, 0);
+    // Only the brightest parts go pale, the way metal shines.
+    const shine = reset(tmp4);
+    shine.filter = 'grayscale(1) brightness(.72) contrast(3.2)';
+    shine.drawImage(pic, 0, 0);
+    shine.filter = 'none';
+    tone(shine, '#ffe9a8', 'multiply');
+    g.globalCompositeOperation = 'screen';
+    g.globalAlpha = 0.42;
+    g.drawImage(shine.canvas, 0, 0);
+    // A band of light that slides across, as it does on real metal.
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'soft-light';
+    const x = (((t * 0.35) % 1.6) - 0.3) * w, s = w * 0.22;
+    const l = g.createLinearGradient(x - s, 0, x + s, h * 0.5);
+    l.addColorStop(0, 'rgba(255,255,255,0)');
+    l.addColorStop(0.5, 'rgba(255,250,220,.95)');
+    l.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = l;
+    g.fillRect(0, 0, w, h);
+    keepShape(g, pic);
+    return g;
+  }
+  /** An uneven, creeping patch around (x, y). */
+  function patch(x, y, r, t) {
+    const P = new Path2D();
+    for (let i = 0; i <= 72; i++) {
+      const a = (i / 72) * 2 * Math.PI;
+      const q = r * (1 + 0.1 * Math.sin(a * 3 + 1 + t * 0.6) + 0.07 * Math.sin(a * 7 + 2) + 0.035 * Math.sin(a * 17 + t));
+      P[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, y + Math.sin(a) * q);
+    }
+    P.closePath();
+    return P;
+  }
+  const goldTime = (a) => 0.4 + a * 5.2; // seconds for the gold to cover everything
+  /** Gold spreading from `at`. With `only`, it stays on the person. */
+  const midas = (only) => (a, t, at) => step((g, pic) => {
+    g.drawImage(pic, 0, 0);
+    const [x, y] = [(at ? at.x : 0.5) * w, (at ? at.y : 0.5) * h];
+    const far = Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) * 1.3;
+    const k = Math.min(1, Math.max(0, t / goldTime(a)));
+    const r = far * k * k * (3 - 2 * k);
+    if (r < 1) return;
+    const gold = golden(pic, t);
+    const P = patch(x, y, r, t);
+    const onlyPerson = (c) => {
+      if (!only) return;
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(mask.canvas, mask.x, mask.y, mask.w, mask.h, 0, 0, w, h);
+      c.globalCompositeOperation = 'source-over';
+    };
+    if (k < 1) {
+      gold.globalCompositeOperation = 'destination-in';
+      gold.filter = `blur(${u * 0.006}px)`;
+      gold.fillStyle = '#000'; // solid, or the last gradient would thin the gold out
+      gold.fill(P);
+      gold.filter = 'none';
+      gold.globalCompositeOperation = 'source-over';
+    }
+    onlyPerson(gold);
+    g.drawImage(gold.canvas, 0, 0);
+    const f = Math.floor(t * 10);
+    if (k < 1) { // the glowing edge, with sparks thrown off it
+      const e = reset(tmp4);
+      e.lineJoin = 'round';
+      for (const [width, blur, color] of [[0.05, 0.025, '#ff9d1f'], [0.016, 0.006, '#fff0b0']]) {
+        e.filter = `blur(${u * blur}px)`;
+        e.lineWidth = u * width;
+        e.strokeStyle = color;
+        e.stroke(P);
+      }
+      e.filter = 'none';
+      e.fillStyle = '#fff3c4';
+      for (let i = 0; i < 34; i++) {
+        const life = t * 1.8 + rnd(i) * 2, n = Math.floor(life), q = life - n;
+        const dir = rnd(i * 7 + n) * 6.283, away = r * (0.97 + 0.03 * rnd(i)) + u * 0.12 * q;
+        stamp(e, TWINKLE, x + Math.cos(dir) * away, y + Math.sin(dir) * away - u * 0.05 * q, u * 0.075 * Math.sin(q * Math.PI) * (0.4 + rnd(i + 3)));
+      }
+      onlyPerson(e);
+      g.globalCompositeOperation = 'lighter';
+      g.drawImage(e.canvas, 0, 0);
+    } else { // settled: the odd glint
+      const e = reset(tmp4);
+      e.fillStyle = '#fffbe6';
+      for (let i = 0; i < 9; i++) {
+        const life = t * 0.8 + rnd(i) * 3, n = Math.floor(life);
+        stamp(e, TWINKLE, rnd(i * 5 + n) * w, rnd(i * 9 + n * 3) * h, u * 0.1 * Math.sin((life - n) * Math.PI) * (0.4 + rnd(i + 7)));
+      }
+      onlyPerson(e);
+      g.globalCompositeOperation = 'lighter';
+      g.drawImage(e.canvas, 0, 0);
+    }
+    keepShape(g, pic);
+  });
+  const secs = (a) => goldTime(a).toFixed(1) + 's';
+
   // Applied in this order. `person: true` needs the AI mask.
   const LIST = [
     { id: 'aiblur', name: 'Blur background', group: 'AI', person: true, run: (a) => step((g, pic) => {
@@ -139,6 +257,8 @@
       g.filter = 'none';
       g.drawImage(person(pic), 0, 0);
     }) },
+    // `touch`: spreads over time from a point the person can choose; the amount is how long it takes.
+    { id: 'aimidas', name: 'Golden person', group: 'AI', person: true, touch: true, def: 0.3, fmt: secs, run: midas(true) },
     { id: 'aipop', name: 'Colour pop', group: 'AI', person: true, run: (a) => step((g, pic) => {
       g.filter = `grayscale(${a}) brightness(${1 - a * 0.15})`;
       g.drawImage(pic, 0, 0);
@@ -166,6 +286,14 @@
       g.drawImage(person(pic), 0, 0);
     }) },
 
+    { id: 'midas', name: 'Midas touch', group: 'Trending', touch: true, def: 0.3, fmt: secs, run: midas(false) },
+    { id: 'gold', name: 'Solid gold', group: 'Trending', run: (a, t) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      if (a <= 0) return;
+      const gold = golden(pic, t);
+      g.globalAlpha = Math.min(1, a * 1.6);
+      g.drawImage(gold.canvas, 0, 0);
+    }) },
     { id: 'neonedge', name: 'Neon edges', group: 'Trending', run: (a, t) => step((g, pic) => {
       const e = reset(tmp2), d = Math.max(1, u * 0.004);
       e.filter = 'grayscale(1)';
@@ -482,12 +610,13 @@
   const byId = Object.fromEntries(LIST.map((e) => [e.id, e]));
 
   /** Effects on a clip; with `local` (seconds into the clip), only those running then. */
-  const active = (clip, local) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined && (local === undefined || HC.model.fxOn(clip, e.id, local))).map((e) => [e, clip.fx[e.id]]);
+  const active = (clip, local) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined && (local === undefined || HC.model.fxOn(clip, e.id, local))).map((e) => [e, clip.fx[e.id], (clip.fxAt && clip.fxAt[e.id] || { from: 0 }).from, clip.fxPoint && clip.fxPoint[e.id]]);
   /** [[id, amount]] -> what process() takes. Used by transitions. */
   const named = (list) => (list || []).map(([id, amount]) => [byId[id], amount]);
   const needsPerson = (clip, local) => active(clip, local).some(([e]) => e.person);
 
-  /** Draws `src` (cropped to `cut`, as shares of its size) at pw x ph with the effects applied. */
+  /** `fx` is a list of [effect, amount, seconds into the clip when it starts, touch point].
+   *  Draws `src` (cropped to `cut`, as shares of its size) at pw x ph with the effects applied. */
   function process(src, [sw, sh], cut, pw, ph, fx, t, maskCanvas) {
     w = pw;
     h = ph;
@@ -497,7 +626,7 @@
       w: cut[2] * maskCanvas.width, h: cut[3] * maskCanvas.height,
     };
     reset(cur).drawImage(src, cut[0] * sw, cut[1] * sh, cut[2] * sw, cut[3] * sh, 0, 0, w, h);
-    for (const [e, amount] of fx) if (e.run && (!e.person || mask)) e.run(amount, t);
+    for (const [e, amount, from, point] of fx) if (e.run && (!e.person || mask)) e.run(amount, t - (from || 0), point);
     return cur.canvas;
   }
 
@@ -553,7 +682,7 @@
     ctx.clearRect(0, 0, W, H);
     const m = { dx: 0, dy: 0, rot: 0, scale: 1 };
     if (e.move) e.move(m, a, t % 3, 3);
-    const out = process(s.pic, [s.W, s.H], [0, 0, 1, 1], W, H, [[e, a]], t, s.mask);
+    const out = process(s.pic, [s.W, s.H], [0, 0, 1, 1], W, H, e.touch ? [[e, 0.25, 0, { x: 0.44, y: 0.75 }]] : [[e, a]], e.touch ? t % 3 : t, s.mask);
     ctx.translate(W / 2 + m.dx * W, H / 2 + m.dy * H);
     ctx.rotate(m.rot);
     ctx.scale(m.scale, m.scale);

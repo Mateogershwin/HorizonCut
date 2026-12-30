@@ -58,7 +58,7 @@
     if (!m) return;
     if (m.h > m.w * 1.2) p.ratio = '9:16';
     app.addFromMedia(m.id);
-    if (m.kind !== 'audio') app.toggleFx(wanted);
+    if (wanted && m.kind !== 'audio') app.toggleFx(wanted);
   };
 
   const ago = (ms) => {

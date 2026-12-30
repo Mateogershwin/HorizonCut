@@ -273,6 +273,10 @@
   X('Colour split shake', (k) => swap(k, (q) => ({ dx: 0.06 * q * sin(k * 60), dy: 0.05 * q * cos(k * 49), s: 1 + q * 0.15, fx: [['rgb', q * 2.5]] })), 'rgb chromatic');
   X('Glitch cut', (k) => { const f = floor(k * 12), q = still(k); return swap(k, () => ({ dx: (rnd(f) - 0.5) * 0.2 * q, fx: [['rgb', 2.5 * q * rnd(f + 5)], ['vhs', q]] })); }, 'digital');
   X('Beat drop', (k) => ({ ...swap(k, (q, d) => (d > 0 ? { s: 1 - 0.15 * q } : { s: 1 + 0.7 * pow(q, 3), dx: 0.05 * q * sin(k * 70), dy: 0.05 * q * cos(k * 61) })), over: ['#fff', k < 0.5 ? 0 : pow(2 - 2 * k, 6) * 0.8] }), 'bass music');
+  X('Midas touch', (k) => (k < 0.4 ? { a: { fx: [['gold', k * 1.6]] }, b: null } : (() => {
+    const q = (k - 0.4) / 0.6;
+    return { a: { fx: [['gold', 1]] }, b: { mask: cutBy(SHAPES.Circle, io(min(1, q * 1.5))), fx: [['gold', max(0, 1 - q * 1.05)]] } };
+  })()), 'gold rich king');
   X('Camera flash', (k) => ({ ...swap(k, () => ({})), over: ['#fff', k < 0.42 ? 0 : k < 0.5 ? (k - 0.42) / 0.08 : pow(1 - (k - 0.5) / 0.5, 2)] }), 'photo');
   X('Pixelate', (k) => swap(k, (q) => (q < 0.04 ? {} : { fx: [['pixel', q]] })), 'mosaic censor');
   X('Dream fade', (k) => mix(k, { blur: 25 * hump(k), fx: [['dream', hump(k)]] }), 'glow memory soft');

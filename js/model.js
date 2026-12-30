@@ -71,6 +71,7 @@
         animStop: 1.6, // seconds until a "then stop" move is still
         trans: null, // {type, dur}: how this clip takes over from the one touching its start
         fx: {}, // effect id -> amount 0..1
+        fxPoint: {}, // effect id -> {x, y}: where a spreading effect starts, as shares of the picture
         fxAt: {}, // effect id -> {from, len} in seconds from the clip's start; missing means the whole clip
         crop: { l: 0, t: 0, r: 0, b: 0 }, // share cut from each side
       });
@@ -145,6 +146,8 @@
       right.animIn = 'none';
       c.animOut = 'none';
     }
+    // Gold that is still spreading carries on across the cut instead of starting again.
+    for (const k of ['midas', 'aimidas']) if (right.fx && right.fx[k] !== undefined && !right.fxAt[k]) right.fxAt[k] = { from: 0, len: 1e6 };
     if (right.fxAt) for (const k of Object.keys(right.fxAt)) right.fxAt[k].from -= c.dur;
     p.clips.push(right);
     return right;

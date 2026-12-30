@@ -15,6 +15,7 @@
     dragMedia: null,
 
     select(id) {
+      if (picking && picking.clip !== id) stopPicking();
       this.selected = id;
       document.querySelectorAll('.clip').forEach((n) => n.classList.toggle('selected', n.dataset.clip === id));
       inspector.render();
@@ -113,11 +114,28 @@
     toggleFx(id) {
       const c = this.fxTarget();
       if (!c) { toast('Click a video or photo on the timeline first, then pick an effect.'); return; }
-      if (c.fx[id] === undefined) c.fx[id] = HC.fx.DEFAULT;
-      else { delete c.fx[id]; delete c.fxAt[id]; }
+      if (c.fx[id] === undefined) c.fx[id] = HC.fx.byId[id].def || HC.fx.DEFAULT;
+      else { delete c.fx[id]; delete c.fxAt[id]; delete c.fxPoint[id]; }
       this.selected = c.id;
       if (player.t < c.start || player.t >= M.clipEnd(c)) player.seek(c.start);
       this.commit();
+      if (HC.fx.byId[id].touch && c.fx[id] !== undefined) this.playFx(c, id); // nothing to see until it spreads
+    },
+
+    playFx(c, id) {
+      const [from] = M.fxSpan(c, id);
+      player.playPart(c.start + from, Math.min(M.clipEnd(c), c.start + from + 3.5));
+    },
+
+    /** The next click on the picture sets where a spreading effect starts. */
+    pickPoint(id) {
+      const c = this.selected && M.getClip(this.project, this.selected);
+      if (!c) return;
+      player.pause();
+      this.reveal();
+      picking = { clip: c.id, id };
+      $('pick').hidden = false;
+      $('view').classList.add('picking');
     },
 
     crop() {
@@ -441,9 +459,32 @@
     return null;
   }
 
+  let picking = null;
+  function stopPicking() {
+    picking = null;
+    $('pick').hidden = true;
+    $('view').classList.remove('picking');
+  }
+  function pickAt(x, y) {
+    const { clip, id } = picking;
+    stopPicking();
+    const c = M.getClip(app.project, clip);
+    if (!c || c.fx[id] === undefined) return;
+    const b = HC.render.box(app.project, c), r = (-b.rot * Math.PI) / 180, dx = x - b.cx, dy = y - b.cy;
+    const share = (v) => Math.min(1, Math.max(0, v + 0.5));
+    c.fxPoint[id] = { x: share((dx * Math.cos(r) - dy * Math.sin(r)) / b.w), y: share((dx * Math.sin(r) + dy * Math.cos(r)) / b.h) };
+    app.commit();
+    app.playFx(c, id);
+  }
+
   $('view').addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    if (picking) {
+      const q = $('view').getBoundingClientRect(), [w, h] = M.size(app.project);
+      pickAt(((e.clientX - q.left) / q.width) * w, ((e.clientY - q.top) / q.height) * h);
+      return;
+    }
     if (document.activeElement) document.activeElement.blur();
     if (player.playing) player.pause();
     const r = $('view').getBoundingClientRect();
@@ -571,6 +612,7 @@
   window.addEventListener('keydown', (e) => {
     const n = e.target;
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !document.body.classList.contains('at-home')) {
+      if (picking) { stopPicking(); return; }
       // Finish whatever is being typed or slid, then let go of the clip.
       if (n !== document.body) n.blur();
       if (n.type !== 'search') app.select(null);

@@ -186,7 +186,7 @@
         const row = el('div', 'fx-row');
         if (e.fixed) row.append(el('span', 'fx-name', e.name));
         else {
-          this.slider(row, e.name, 0.02, 1, 0.01, () => this.c.fx[e.id], (v) => { this.c.fx[e.id] = v; }, pct, HC.fx.DEFAULT);
+          this.slider(row, e.name, 0.02, 1, 0.01, () => this.c.fx[e.id], (v) => { this.c.fx[e.id] = v; }, e.fmt || pct, e.def || HC.fx.DEFAULT);
         }
         const x = el('button', 'icon', '×');
         x.setAttribute('aria-label', 'Remove ' + e.name);
@@ -202,6 +202,11 @@
           const from = Math.max(0, Math.min(span()[0], this.c.dur - v));
           M.setFxSpan(this.c, e.id, from, from + v);
         }, sec, c0.dur);
+        if (e.touch) {
+          const b = el('button', 'wide', 'Choose where the touch starts');
+          b.onclick = () => this.app.pickPoint(e.id);
+          when.append(b);
+        }
         s.append(when);
       }
     }

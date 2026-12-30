@@ -190,7 +190,10 @@ aside .fx-tile { white-space: normal; line-height: 1.25; font-size: 12px; paddin
 
 .steps { margin: 0 0 12px; padding: 0; list-style-position: inside; text-align: left; font-size: 16px; line-height: 1.7; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 #go-home { background: none; font-size: 13px; padding: 4px 8px; }
-#ai-busy { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(10,16,20,.8); border-radius: 99px; padding: 4px 14px; }
+.picking, .picking * { cursor: crosshair !important; }
+.fx-when .wide { margin-top: 4px; }
+#pick { pointer-events: none; white-space: nowrap; }
+#ai-busy, #pick { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(10,16,20,.8); border-radius: 99px; padding: 4px 14px; }
 summary { font-weight: 600; cursor: pointer; padding: 2px 0; } details[open] > summary { margin-bottom: 8px; }
 .wide + .wide { margin-top: 6px; }
 .after { margin: 8px 0 0; }

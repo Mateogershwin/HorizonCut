@@ -202,3 +202,12 @@ test('dragging an edge makes room, both ways', () => {
   M.stretchEnd(p, a.id, 2.5, false); // unless it is in the way
   assert.deepEqual([b.start, c.start], [2.5, 5.5]);
 });
+
+test('gold keeps spreading across a cut', () => {
+  const { p, add } = setup();
+  const c = add(0, 6, { fx: { midas: 0.3 } });
+  const right = M.split(p, c.id, 2);
+  assert.equal(right.fxAt.midas.from, -2);
+  assert.equal(M.fxOn(right, 'midas', 3.9), true);
+  assert.deepEqual(M.fxSpan(right, 'midas'), [0, 4]);
+});

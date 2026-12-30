@@ -161,6 +161,7 @@
     Riser: [2.2, ({ note, hiss }) => { hiss(0, 2.1, 0.45, 'bandpass', 300, { a: 2, to: 7000, q: 2 }); note('sawtooth', 110, 0, 2, 0.1, { a: 1.9, to: 880, lp: 2500, wide: 1 }); }],
     'Camera shutter': [0.3, ({ hiss }) => { hiss(0, 0.05, 0.6, 'bandpass', 3500); hiss(0.11, 0.07, 0.5, 'bandpass', 2300); }],
     Click: [0.1, ({ hiss }) => hiss(0, 0.03, 0.6, 'bandpass', 2800)],
+    'Gold shimmer': [2.4, ({ note }) => [84, 88, 91, 95, 96, 100, 103, 107, 108].forEach((n, i) => { note('sine', hz(n), i * 0.09, 1.3, 0.16, { pluck: 1, wet: 1 }); note('sine', hz(n) * 2.76, i * 0.09, 0.4, 0.04, { pluck: 1, wet: 1 }); })],
     Coin: [0.7, ({ note }) => { note('square', 988, 0, 0.07, 0.16); note('square', 1319, 0.08, 0.5, 0.16, { pluck: 1 }); }],
     'Tape stop': [1, ({ note }) => note('sawtooth', 330, 0, 0.9, 0.25, { to: 30, lp: 1500 })],
   };

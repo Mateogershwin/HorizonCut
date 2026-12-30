@@ -122,6 +122,28 @@ with sync_playwright() as pw:
     assert page.evaluate("HC.app.project.clips[2].fxAt.cinema === undefined")
     page.evaluate("(() => { const c = HC.app.project.clips[2]; c.fx = {}; HC.app.commit(); })()")
 
+    # --- the Midas touch spreads from where you click ---
+    page.evaluate("HC.app.select(HC.app.project.clips[2].id)")
+    page.click("[data-tab=effects]")
+    page.click("#fx-groups .fx-tile[data-fx=midas]")
+    page.wait_for_timeout(300)
+    page.click("text=Choose where the touch starts")
+    v = page.locator("#view").bounding_box()
+    page.mouse.click(v["x"] + v["width"] * 0.3, v["y"] + v["height"] * 0.5)
+    page.wait_for_timeout(200)
+    page.evaluate("HC.app.player.pause()")
+    at = page.evaluate("HC.app.project.clips[2].fxPoint.midas")
+    assert 0.1 < at["x"] < 0.3 and abs(at["y"] - 0.5) < 0.02, at
+    gold = lambda x: (lambda c: c[0] > c[2] + 40)(page.evaluate(f"px({x}, 360)"))
+    seen = []
+    for t in (0.0, 0.8, 3.0):
+        page.evaluate(f"HC.app.player.seek(HC.app.project.clips[2].start + {t})")
+        page.wait_for_timeout(250)
+        seen.append((gold(400), gold(1000)))
+    assert seen == [(False, False), (True, False), (True, True)], seen
+    page.click("#fx-groups .fx-tile[data-fx=midas]")
+    page.click("[data-tab=adjust]")
+
     # --- Escape lets go of the picture, and cancels a drag that is under way ---
     page.evaluate("(() => { const c = HC.app.project.clips[2]; HC.app.select(c.id); HC.app.player.seek(c.start + 1); })()")
     page.wait_for_timeout(200)
