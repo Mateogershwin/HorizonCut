@@ -200,6 +200,7 @@ with sync_playwright() as pw:
     if os.environ.get("PERSON"):
         page.set_viewport_size({"width": 1440, "height": 860})
         page.click("#go-home")
+        page.click("[data-group=AI]")
         page.wait_for_selector("#home-fx [data-fx=aiblur]")
         page.set_input_files("#quick-file", os.environ["PERSON"])
         page.wait_for_timeout(500)

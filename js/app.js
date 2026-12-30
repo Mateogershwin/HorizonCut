@@ -8,6 +8,8 @@
   const prefs = { snap: true, follow: true, safe: false, photo: 4 };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('horizoncut-prefs') || '{}')); } catch (_) { /* use the defaults */ }
 
+  if (!prefs.look) prefs.look = document.documentElement.dataset.theme;
+
   const app = (HC.app = {
     prefs,
     project: M.newProject(),
@@ -425,7 +427,7 @@
   function layoutStage() {
     const wrap = $('stage').getBoundingClientRect();
     const [w, h] = M.size(app.project);
-    const k = Math.max(0.01, Math.min((wrap.width - 32) / w, (wrap.height - 32) / h));
+    const k = Math.max(0.01, Math.min((wrap.width - 32) / w, (wrap.height - 76) / h));
     $('view').style.width = w * k + 'px';
     $('view').style.height = h * k + 'px';
     $('safe').hidden = !prefs.safe || app.project.ratio !== '9:16';
@@ -572,6 +574,13 @@
     app.refresh(true);
   }
 
+  for (const b of document.querySelectorAll('.look')) {
+    b.onclick = () => {
+      app.setPref('look', prefs.look === 'night' ? 'day' : 'night');
+      document.documentElement.dataset.theme = prefs.look;
+      timeline.render();
+    };
+  }
   const showFollow = () => $('follow').setAttribute('aria-pressed', String(prefs.follow));
   $('follow').onclick = () => { app.setPref('follow', !prefs.follow); showFollow(); };
   showFollow();

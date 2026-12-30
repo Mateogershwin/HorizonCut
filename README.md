@@ -2,7 +2,7 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
-**Early beta (0.7.1).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.8).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -13,6 +13,7 @@ There is nothing to install or build. To put it online, turn on GitHub Pages for
 
 ## What it does
 
+- Day and Night looks
 - Home screen with your projects, sizes for YouTube, X, TikTok and Instagram, and one-click effects
 - Import video, music and photos by button or drag and drop
 - Timeline with as many video and audio tracks as you like, thumbnails and waveforms
@@ -74,4 +75,4 @@ PERSON=me.jpg python3 tests/e2e.py   # also runs the AI effects on a photo
 
 ## Licence
 
-MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT, and Google's [MediaPipe Selfie Segmentation](https://www.npmjs.com/package/@mediapipe/selfie_segmentation), Apache 2.0. HorizonCut is not connected to CapCut or ByteDance.
+MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT, the [Gabarito](https://github.com/naipefoundry/gabarito) and [Figtree](https://github.com/erikdkennedy/figtree) fonts (SIL Open Font License), and Google's [MediaPipe Selfie Segmentation](https://www.npmjs.com/package/@mediapipe/selfie_segmentation), Apache 2.0. HorizonCut is not connected to CapCut or ByteDance.

@@ -24,6 +24,9 @@ The picture must never go blank while editing: `player.js` falls back to the las
 
 While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
 
+## Look
+Sky above, sea below: panels and preview are the sky, the timeline is the sea across the full width, and `#play` is the sun on the line between them. `<html data-theme>` is `day` or `night`; `.timeline` overrides the colour tokens and stays dark in both. Use the tokens at the top of `css/style.css`, never fixed colours. Gabarito for titles, Figtree for everything else, both in `fonts/`.
+
 ## Project format
 JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), `clips[]`.
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.

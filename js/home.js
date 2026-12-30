@@ -13,15 +13,21 @@
   ];
   $('sizes').replaceChildren(...SIZES.map(([ratio, where, name]) => {
     const b = el('button', 'size');
-    const pic = el('i');
     const [w, h] = HC.model.RATIOS[ratio];
+    // A window onto the sample scene, cropped the way a real video would be.
+    const scene = HC.fx.samplePicture().pic, pic = el('canvas');
+    const k = Math.sqrt(52000 / (w * h)); // about the same area for each shape
+    pic.width = w * k * 2;
+    pic.height = h * k * 2;
+    pic.style.width = w * k + 'px';
     pic.style.aspectRatio = `${w} / ${h}`;
-    pic.style[w >= h ? 'width' : 'height'] = '46px';
-    const holder = el('span', 'size-pic');
-    holder.append(pic);
-    const words = el('span');
+    const z = Math.max(pic.width / scene.width, pic.height / scene.height);
+    const g = pic.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(scene, Math.min(0, Math.max(pic.width - scene.width * z, pic.width / 2 - 150 * z)), (pic.height - scene.height * z) / 2, scene.width * z, scene.height * z);
+    const words = el('span', 'words');
     words.append(el('strong', '', where), el('small', '', `${name}, ${ratio}`));
-    b.append(holder, words);
+    b.append(pic, words);
     b.dataset.ratio = ratio;
     b.onclick = () => {
       const p = HC.model.newProject();
@@ -36,17 +42,35 @@
     wanted = id;
     $('quick-file').click();
   }
-  $('home-fx').replaceChildren(...['Trending', 'AI', 'Blur'].map((group) => {
-    const s = el('section');
-    s.append(el('h2', '', { AI: 'AI effects for people', Trending: 'Trending effects', Blur: 'Blur effects' }[group]));
-    s.append(el('p', 'hint', group === 'AI'
-      ? 'Finds the person in your video or photo. It runs on your computer, so nothing is uploaded.'
-      : 'Pick one, choose a video or photo, and it opens ready to go.'));
-    const grid = el('div', 'fx-grid');
-    for (const e of HC.fx.LIST) if (e.group === group && grid.children.length < 10) grid.append(HC.fx.tile(e.id, () => pick(e.id)));
-    s.append(grid);
-    return s;
-  }));
+  const GROUPS = {
+    Trending: ['Trending', 'Pick one, choose a video or photo, and it opens ready to go.'],
+    AI: ['For people', 'Finds the person in your video or photo. It runs on your computer, so nothing is uploaded.'],
+    Blur: ['Blur', 'Pick one, choose a video or photo, and it opens ready to go.'],
+  };
+  {
+    const section = el('section'), head = el('div', 'fx-head'), hint = el('p', 'hint');
+    const chips = el('div', 'chips');
+    chips.style.margin = 0;
+    head.append(el('h2', '', 'Start with an effect'), chips);
+    section.append(head, hint);
+    const grids = {};
+    const choose = (g) => {
+      hint.textContent = GROUPS[g][1];
+      for (const k of Object.keys(GROUPS)) grids[k].hidden = k !== g;
+      for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.group === g));
+    };
+    for (const [g, [name]] of Object.entries(GROUPS)) {
+      const b = el('button', '', name);
+      b.dataset.group = g;
+      b.onclick = () => choose(g);
+      chips.append(b);
+      grids[g] = el('div', 'fx-grid');
+      for (const e of HC.fx.LIST) if (e.group === g && grids[g].children.length < 10) grids[g].append(HC.fx.tile(e.id, () => pick(e.id)));
+      section.append(grids[g]);
+    }
+    choose('Trending');
+    $('home-fx').append(section);
+  }
   $('quick-file').onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';

@@ -220,7 +220,10 @@
           x.onclick = () => { p.tracks = p.tracks.filter((o) => o !== t); this.app.commit(); };
           h.append(x);
         }
-        const b = el('button', 'icon', t.off ? 'Off' : 'On');
+        const b = el('button', 'icon');
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (t.type === 'audio'
+          ? '<path d="M4 10v4h4l5 4V6L8 10z"/>' + (t.off ? '<path d="M17 10l4 4M21 10l-4 4"/>' : '<path d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>')
+          : '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>' + (t.off ? '<path d="M4 20L20 4"/>' : '')) + '</svg>';
         b.title = t.type === 'audio' ? 'Mute or unmute this track' : 'Hide or show this track';
         b.setAttribute('aria-label', t.name + ' track');
         b.setAttribute('aria-pressed', String(!t.off));
@@ -338,7 +341,7 @@
       ruler.height = h * dpr;
       const g = ruler.getContext('2d');
       g.scale(dpr, dpr);
-      const css = getComputedStyle(document.documentElement);
+      const css = getComputedStyle(ruler);
       g.fillStyle = g.strokeStyle = css.getPropertyValue('--muted');
       g.font = '11px ' + css.getPropertyValue('--font');
       const step = [0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600].find((s) => s * this.zoom >= 64) || 1200;
