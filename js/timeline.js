@@ -1,0 +1,291 @@
+/* Horizon-cut: the timeline. Draws tracks and clips, and handles moving, trimming and scrubbing. */
+(function (HC) {
+  'use strict';
+  const M = HC.model;
+  const PAD = 12; // px before 0:00
+  const SNAP_PX = 8;
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+
+  class Timeline {
+    constructor(app, dom) {
+      this.app = app;
+      this.dom = dom; // {heads, scroll, inner, ruler, tracks, playhead, snap}
+      this.zoom = 60; // px per second
+      dom.ruler.addEventListener('pointerdown', (e) => this.scrub(e));
+      dom.tracks.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('.clip')) return;
+        app.select(null);
+        if (e.pointerType === 'mouse') this.scrub(e);
+      });
+      dom.scroll.addEventListener('scroll', () => {
+        dom.heads.scrollTop = dom.scroll.scrollTop;
+        this.drawRuler();
+      });
+      dom.scroll.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.003), e.clientX);
+      }, { passive: false });
+      dom.scroll.addEventListener('dragover', (e) => {
+        if (!app.dragMedia) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+      dom.scroll.addEventListener('drop', (e) => {
+        if (!app.dragMedia) return;
+        e.preventDefault();
+        e.stopPropagation();
+        app.addFromMedia(app.dragMedia, { track: this.trackAt(e.clientY), start: Math.max(0, this.timeAt(e.clientX)) });
+      });
+      new ResizeObserver(() => this.render()).observe(dom.scroll);
+    }
+
+    x(t) { return PAD + t * this.zoom; }
+    timeAt(clientX) {
+      return (clientX - this.dom.tracks.getBoundingClientRect().left - PAD) / this.zoom;
+    }
+    trackAt(clientY) {
+      for (const row of this.dom.tracks.children) {
+        const r = row.getBoundingClientRect();
+        if (clientY >= r.top && clientY < r.bottom) return row.dataset.track;
+      }
+      return null;
+    }
+
+    setZoom(z, clientX) {
+      const s = this.dom.scroll;
+      const box = s.getBoundingClientRect();
+      const px = clientX == null ? this.x(this.app.player.t) - s.scrollLeft : clientX - box.left;
+      const t = (px + s.scrollLeft - PAD) / this.zoom;
+      this.zoom = Math.min(400, Math.max(4, z));
+      this.render();
+      s.scrollLeft = this.x(t) - px;
+      this.drawRuler();
+      this.app.onZoom(this.zoom);
+    }
+    fit() {
+      const d = M.duration(this.app.project) || 20;
+      this.setZoom((this.dom.scroll.clientWidth - PAD * 4) / d);
+      this.dom.scroll.scrollLeft = 0;
+    }
+
+    scrub(e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const go = (ev) => {
+        let t = this.timeAt(ev.clientX);
+        if (!ev.altKey) {
+          const s = M.snap(this.app.project, t, SNAP_PX / 2 / this.zoom);
+          if (s !== null) t = s;
+        }
+        this.app.player.seek(t);
+      };
+      go(e);
+      this.track(go);
+    }
+
+    /** Follows the pointer until it is released. */
+    track(move, end) {
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if (end) end();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    }
+
+    grab(e, clip, mode) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const app = this.app, p = app.project;
+      app.select(clip.id);
+      const orig = JSON.parse(JSON.stringify(clip));
+      const x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
+      this.track((ev) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+        moved = true;
+        const c = M.getClip(app.project, clip.id);
+        if (!c) return;
+        Object.assign(c, JSON.parse(JSON.stringify(orig)));
+        const dt = (ev.clientX - x0) / this.zoom;
+        const tol = ev.altKey ? -1 : SNAP_PX / this.zoom;
+        const head = [app.player.t];
+        let line = null;
+        if (mode === 'move') {
+          let start = orig.start + dt;
+          const a = M.snap(p, start, tol, c.id, head);
+          const b = M.snap(p, start + c.dur, tol, c.id, head);
+          if (a !== null && (b === null || Math.abs(a - start) <= Math.abs(b - start - c.dur))) { start = a; line = a; }
+          else if (b !== null) { start = b - c.dur; line = b; }
+          const over = p.tracks.find((t) => t.id === this.trackAt(ev.clientY));
+          if (over && over.type === M.trackType(c.kind)) c.track = over.id;
+          c.start = M.nearestFree(p, c.track, start, c.dur, c.id);
+        } else {
+          let t = (mode === 'left' ? orig.start : M.clipEnd(orig)) + dt;
+          const s = M.snap(p, t, tol, c.id, head);
+          if (s !== null) { t = s; line = s; }
+          mode === 'left' ? M.trimStart(p, c.id, t) : M.trimEnd(p, c.id, t);
+        }
+        this.showSnap(line);
+        this.render();
+        app.player.refresh();
+      }, () => {
+        this.showSnap(null);
+        if (moved) app.commit();
+      });
+    }
+
+    showSnap(t) {
+      this.dom.snap.hidden = t === null;
+      if (t !== null) this.dom.snap.style.left = this.x(t) + 'px';
+    }
+
+    render() {
+      const { heads, tracks, inner, scroll } = this.dom;
+      const p = this.app.project;
+      const width = Math.max(scroll.clientWidth, this.x(M.duration(p)) + scroll.clientWidth * 0.5);
+      inner.style.width = width + 'px';
+
+      heads.replaceChildren(...p.tracks.map((t) => {
+        const h = el('div', 'head ' + t.type + (t.off ? ' off' : ''));
+        h.append(el('span', 'head-name', t.name));
+        const spare = p.tracks.filter((o) => o.type === t.type).length > 1 && !p.clips.some((c) => c.track === t.id);
+        const isMain = t === p.tracks.filter((o) => o.type === 'visual').pop();
+        if (spare && !isMain) {
+          const x = el('button', 'icon', '×');
+          x.title = 'Remove empty track';
+          x.setAttribute('aria-label', 'Remove empty track ' + t.name);
+          x.onclick = () => { p.tracks = p.tracks.filter((o) => o !== t); this.app.commit(); };
+          h.append(x);
+        }
+        const b = el('button', 'icon', t.off ? 'Off' : 'On');
+        b.title = t.type === 'audio' ? 'Mute or unmute this track' : 'Hide or show this track';
+        b.setAttribute('aria-label', t.name + ' track');
+        b.setAttribute('aria-pressed', String(!t.off));
+        b.onclick = () => { t.off = !t.off; this.app.commit(); };
+        h.append(b);
+        return h;
+      }));
+
+      tracks.replaceChildren(...p.tracks.map((t) => {
+        const row = el('div', 'row ' + t.type + (t.off ? ' off' : ''));
+        row.dataset.track = t.id;
+        for (const c of M.onTrack(p, t.id)) row.append(this.clipEl(p, c));
+        return row;
+      }));
+      this.drawRuler();
+      this.movePlayhead(this.app.player.t);
+    }
+
+    clipEl(p, c) {
+      const w = Math.max(3, c.dur * this.zoom);
+      const n = el('div', `clip ${c.kind}` + (c.id === this.app.selected ? ' selected' : ''));
+      n.dataset.clip = c.id;
+      n.style.left = this.x(c.start) + 'px';
+      n.style.width = w + 'px';
+      const media = c.mediaId && M.getMedia(p, c.mediaId);
+      if (media && w > 12) this.paint(n, c, media, w);
+      const label = c.kind === 'text' ? c.text.value.replace(/\s+/g, ' ') : media.name;
+      n.append(el('span', 'clip-label', (c.speed !== 1 ? c.speed + '× ' : '') + label));
+      n.title = label;
+      for (const side of ['left', 'right']) {
+        const h = el('i', 'trim ' + side);
+        h.addEventListener('pointerdown', (e) => this.grab(e, c, side));
+        n.append(h);
+      }
+      n.addEventListener('pointerdown', (e) => this.grab(e, c, 'move'));
+      return n;
+    }
+
+    /** Film strip and waveform. Only the part in view is painted, so long clips stay cheap. */
+    paint(node, c, media, w) {
+      const s = HC.media.store.get(media.id);
+      if (!s) return;
+      const scroll = this.dom.scroll;
+      const from = Math.max(0, scroll.scrollLeft - 1000 - this.x(c.start));
+      const to = Math.min(w, scroll.scrollLeft + scroll.clientWidth + 1000 - this.x(c.start));
+      if (to <= from) return;
+      const cv = document.createElement('canvas');
+      const H = HC.media.THUMB_H;
+      cv.width = Math.ceil(to - from);
+      cv.height = H;
+      cv.style.left = from + 'px';
+      const g = cv.getContext('2d');
+      const pics = media.kind === 'image' ? [s.img] : s.thumbs;
+      if (pics && pics.length) {
+        const tw = Math.max(8, (H * media.w) / media.h);
+        for (let x = Math.floor(from / tw) * tw; x < to; x += tw) {
+          const at = media.kind === 'image' ? 0 : (c.in + ((x + tw / 2) / this.zoom) * c.speed) / media.duration;
+          g.drawImage(pics[Math.max(0, Math.min(pics.length - 1, Math.floor(at * pics.length)))], x - from, 0, tw, H);
+        }
+      }
+      if (s.peaks) {
+        const audio = c.kind === 'audio';
+        const base = audio ? H - 2 : H, top = audio ? H - 18 : 14;
+        g.fillStyle = audio ? 'rgba(255,255,255,.62)' : 'rgba(255,255,255,.7)';
+        for (let x = 0; x < cv.width; x += 2) {
+          const k = (t) => Math.floor((c.in + (t / this.zoom) * c.speed) * HC.media.PEAKS_PER_SEC);
+          let v = 0;
+          for (let i = k(x + from), n = Math.max(i + 1, k(x + from + 2)); i < n; i++) v = Math.max(v, s.peaks[i] || 0);
+          const h = Math.min(1, v * c.volume) * top;
+          g.fillRect(x, base - h, 1, h);
+        }
+      }
+      node.append(cv);
+    }
+
+    drawRuler() {
+      const { ruler, scroll } = this.dom;
+      const w = scroll.clientWidth, h = 24, dpr = window.devicePixelRatio || 1;
+      if (!w) return;
+      ruler.style.width = w + 'px';
+      ruler.width = w * dpr;
+      ruler.height = h * dpr;
+      const g = ruler.getContext('2d');
+      g.scale(dpr, dpr);
+      const css = getComputedStyle(document.documentElement);
+      g.fillStyle = g.strokeStyle = css.getPropertyValue('--muted');
+      g.font = '11px ' + css.getPropertyValue('--font');
+      const step = [0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600].find((s) => s * this.zoom >= 64) || 1200;
+      const left = scroll.scrollLeft;
+      const sub = step / 5;
+      for (let i = Math.max(0, Math.floor((left - PAD) / this.zoom / sub)); ; i++) {
+        const x = this.x(i * sub) - left;
+        if (x > w) break;
+        const major = i % 5 === 0;
+        g.fillRect(Math.round(x), major ? 12 : 18, 1, major ? 12 : 6);
+        if (major) g.fillText(HC.time(i * sub, step < 1), x + 4, 11);
+      }
+    }
+
+    movePlayhead(t, follow) {
+      const x = this.x(t);
+      this.dom.playhead.style.transform = `translateX(${x}px)`;
+      const s = this.dom.scroll;
+      if (follow && (x < s.scrollLeft || x > s.scrollLeft + s.clientWidth - 40)) {
+        s.scrollLeft = x - 80;
+        this.render();
+      }
+    }
+  }
+
+  /** 75.5 -> "1:15.5" */
+  HC.time = (t, tenths) => {
+    const v = tenths ? Math.round(t * 10) / 10 : Math.floor(t + 1e-6);
+    const m = Math.floor(v / 60), s = v - m * 60;
+    return m + ':' + (tenths ? s.toFixed(1).padStart(4, '0') : String(s).padStart(2, '0'));
+  };
+  HC.el = el;
+  HC.Timeline = Timeline;
+})(globalThis.HC);

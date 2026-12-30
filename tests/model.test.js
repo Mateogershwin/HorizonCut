@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const M = require('../js/model.js');
+
+function setup() {
+  const p = M.newProject();
+  p.media.push({ id: 'm', name: 'a.mp4', kind: 'video', duration: 10, w: 16, h: 9 });
+  const add = (start, dur, extra) => {
+    const c = M.newClip('video', { mediaId: 'm', track: 'v1', start, dur, ...extra });
+    p.clips.push(c);
+    return c;
+  };
+  return { p, add };
+}
+
+test('split keeps the footage continuous', () => {
+  const { p, add } = setup();
+  const a = add(1, 4, { in: 2, speed: 2, fadeIn: 1, fadeOut: 1 });
+  const b = M.split(p, a.id, 3);
+  assert.equal(a.dur, 2);
+  assert.equal(b.start, 3);
+  assert.equal(b.in, 6);
+  assert.deepEqual([a.fadeIn, a.fadeOut, b.fadeIn, b.fadeOut], [1, 0, 0, 1]);
+  assert.equal(M.split(p, a.id, 9), null);
+});
+
+test('trimming stops at the source and at neighbours', () => {
+  const { p, add } = setup();
+  const a = add(0, 3);
+  const b = add(5, 3, { in: 1 });
+  M.trimEnd(p, a.id, 99);
+  assert.equal(M.clipEnd(a), 5);
+  M.trimEnd(p, b.id, 99);
+  assert.equal(M.clipEnd(b), 14); // 9s of footage left
+  M.trimEnd(p, a.id, 2);
+  M.trimStart(p, b.id, 0);
+  assert.equal(b.start, 4); // only 1s of footage before the in point
+  assert.equal(b.in, 0);
+  assert.equal(M.clipEnd(b), 14);
+});
+
+test('nearestFree never overlaps', () => {
+  const { p, add } = setup();
+  add(0, 3);
+  add(4, 3);
+  assert.equal(M.nearestFree(p, 'v1', 2.5, 1), 3);
+  assert.equal(M.nearestFree(p, 'v1', 3.5, 2), 7);
+  assert.equal(M.nearestFree(p, 'v1', 20, 2), 20);
+});
+
+test('speed changes length and moves later clips', () => {
+  const { p, add } = setup();
+  const a = add(0, 4);
+  const b = add(4, 2);
+  M.setSpeed(p, a.id, 2);
+  assert.equal(a.dur, 2);
+  assert.equal(b.start, 2);
+  M.setSpeed(p, a.id, 0.5);
+  assert.equal(a.dur, 8);
+  assert.equal(b.start, 8);
+});
+
+test('delete can close the gap', () => {
+  const { p, add } = setup();
+  const a = add(0, 4);
+  const b = add(5, 2);
+  M.remove(p, a.id, true);
+  assert.equal(b.start, 1);
+});
+
+test('fades multiply the volume and shrink to fit', () => {
+  const { add } = setup();
+  const c = add(0, 2, { volume: 0.5, fadeIn: 2, fadeOut: 2 });
+  assert.equal(M.gainAt(c, 1), 0.5);
+  assert.equal(M.gainAt(c, 0.5), 0.25);
+  assert.equal(M.gainAt(c, 2), 0);
+});
+
+test('text goes to a free track in front, adding one if needed', () => {
+  const { p } = setup();
+  const first = M.trackWithRoom(p, 'visual', 0, 3);
+  assert.equal(first.id, 'v2');
+  p.clips.push(M.newClip('text', { track: 'v2', start: 0, dur: 3 }));
+  const second = M.trackWithRoom(p, 'visual', 1, 3);
+  assert.equal(p.tracks[0], second);
+});
+
+test('history undoes and redoes', () => {
+  const { p, add } = setup();
+  const h = new M.History(p);
+  add(0, 1);
+  assert.equal(h.push(p), true);
+  assert.equal(h.push(p), false);
+  assert.equal(h.undo().clips.length, 0);
+  assert.equal(h.redo().clips.length, 1);
+  assert.equal(h.redo(), null);
+});

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horizon-cut</title>
+<meta name="description" content="A free, open source video editor that runs in your browser.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.svg" alt="" width="24" height="24"><strong>Horizon-cut</strong><span class="beta">Early beta</span></div>
+  <input id="name" aria-label="Project name" spellcheck="false" maxlength="80">
+  <span id="saved" role="status"></span>
+  <button id="new">New</button>
+  <button id="export" class="primary">Export</button>
+</header>
+
+<main>
+  <aside class="library">
+    <div role="tablist" aria-label="Library">
+      <button role="tab" aria-selected="true" aria-controls="panel-media">Media</button>
+      <button role="tab" aria-selected="false" aria-controls="panel-text">Text</button>
+    </div>
+    <div id="panel-media" role="tabpanel" aria-label="Media">
+      <button id="import" class="wide">Import files</button>
+      <input id="file" type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov" hidden>
+      <div id="bin"></div>
+    </div>
+    <div id="panel-text" role="tabpanel" aria-label="Text" hidden>
+      <p class="hint">Adds text where the playhead is.</p>
+      <div id="presets"></div>
+    </div>
+  </aside>
+
+  <section id="stage" aria-label="Preview">
+    <div id="view">
+      <canvas id="canvas"></canvas>
+      <i id="guide-v" class="guide" hidden></i><i id="guide-h" class="guide" hidden></i>
+      <div id="frame" hidden>
+        <i class="handle nw"></i><i class="handle ne"></i><i class="handle sw"></i><i class="handle se"></i>
+      </div>
+      <div id="stage-empty">
+        <p id="stage-empty-text"></p>
+        <button id="stage-import">Import files</button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="inspector" aria-label="Settings"></aside>
+</main>
+
+<section class="timeline" aria-label="Timeline">
+  <div class="tools">
+    <div class="set">
+      <button id="undo" title="Undo (Ctrl Z)">Undo</button>
+      <button id="redo" title="Redo (Ctrl Y)">Redo</button>
+      <button id="split" title="Split at the playhead (S)">Split</button>
+      <button id="duplicate" title="Duplicate (Ctrl D)">Duplicate</button>
+      <button id="delete" title="Delete (Delete). Shift Delete closes the gap">Delete</button>
+    </div>
+    <div class="set transport">
+      <button id="start" aria-label="Go to start"><svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+      <button id="play" aria-label="Play"><svg class="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11L13.5 8z"/></svg><svg class="i-pause" viewBox="0 0 16 16"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button>
+      <button id="end" aria-label="Go to end"><svg viewBox="0 0 16 16"><path d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
+      <span id="time"></span>
+    </div>
+    <div class="set right">
+      <button id="add-visual" title="Add a video track">+ Video track</button>
+      <button id="add-audio" title="Add an audio track">+ Audio track</button>
+      <button id="fit" title="Fit the whole project">Fit</button>
+      <input id="zoom" type="range" step="0.01" aria-label="Timeline zoom">
+    </div>
+  </div>
+  <div class="lanes">
+    <div id="heads"></div>
+    <div id="scroll">
+      <div id="inner">
+        <canvas id="ruler"></canvas>
+        <div id="tracks"></div>
+        <i id="snap" hidden></i>
+        <div id="playhead"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form method="dialog">
+    <h2 id="new-title">Start a new project?</h2>
+    <p>This clears the current project from this browser. Your original files aren't touched.</p>
+    <div class="row-end"><button value="">Keep editing</button><button value="yes" class="primary">Start new</button></div>
+  </form>
+</dialog>
+
+<dialog id="export-dialog" aria-labelledby="ex-title">
+  <h2 id="ex-title">Export video</h2>
+  <div id="ex-form">
+    <label class="field"><span>Size</span><select id="ex-size"><option value="480">480p</option><option value="720">720p</option><option value="1080" selected>1080p</option></select></label>
+    <label class="field"><span>Frame rate</span><select id="ex-fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+    <label class="field"><span>Quality</span><select id="ex-quality"><option value="0.06">Smaller file</option><option value="0.12" selected>Good</option><option value="0.22">Best</option></select></label>
+    <p id="ex-error" class="error" role="alert"></p>
+    <div class="row-end"><button data-close>Close</button><button id="ex-start" class="primary">Export MP4</button></div>
+  </div>
+  <div id="ex-busy" hidden>
+    <progress id="ex-bar" max="1" value="0" aria-label="Export progress"></progress>
+    <p id="ex-label" class="hint"></p>
+    <p class="hint">Keep this tab open and in front.</p>
+    <div class="row-end"><button id="ex-cancel">Cancel</button></div>
+  </div>
+  <div id="ex-done" hidden>
+    <p>Your video is ready and should be in your downloads.</p>
+    <p id="ex-info" class="hint"></p>
+    <div class="row-end"><button data-close>Close</button><a id="ex-link" class="button primary">Download again</a></div>
+  </div>
+</dialog>
+
+<div id="toasts" role="alert"></div>
+
+<!-- Plain scripts, so opening index.html straight from a folder works. -->
+<script src="vendor/mp4-muxer.js"></script>
+<script src="js/model.js"></script>
+<script src="js/media.js"></script>
+<script src="js/render.js"></script>
+<script src="js/player.js"></script>
+<script src="js/export.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
