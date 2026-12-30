@@ -418,6 +418,7 @@
     }
     get canUndo() { return this.i > 0; }
     get canRedo() { return this.i < this.stack.length - 1; }
+    current() { return JSON.parse(this.stack[this.i]); }
     undo() { return this.canUndo ? JSON.parse(this.stack[--this.i]) : null; }
     redo() { return this.canRedo ? JSON.parse(this.stack[++this.i]) : null; }
   }

@@ -13,6 +13,8 @@ ff("-f", "lavfi", "-i", "color=red:s=640x360:r=30:d=3", "-f", "lavfi", "-i", "si
 ff("-f", "lavfi", "-i", "color=lime:s=640x360:r=30:d=3", "-c:v", "libvpx-vp9", str(out / "green.webm"))
 ff("-f", "lavfi", "-i", "color=0x3060ff:s=7000x5000:d=1", "-frames:v", "1", str(out / "huge.png"))
 
+ff("-f", "lavfi", "-i", "sine=500:d=40", str(out / "my song.mp3"))
+
 with sync_playwright() as pw:
     ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chrome", headless=True,
         viewport={"width": 1440, "height": 860}, accept_downloads=True, args=["--autoplay-policy=no-user-gesture-required"])
@@ -120,6 +122,35 @@ with sync_playwright() as pw:
     assert page.evaluate("HC.app.project.clips[2].fxAt.cinema === undefined")
     page.evaluate("(() => { const c = HC.app.project.clips[2]; c.fx = {}; HC.app.commit(); })()")
 
+    # --- Escape lets go of the picture, and cancels a drag that is under way ---
+    page.evaluate("(() => { const c = HC.app.project.clips[2]; HC.app.select(c.id); HC.app.player.seek(c.start + 1); })()")
+    page.wait_for_timeout(200)
+    v = page.locator("#view").bounding_box()
+    where = lambda: page.evaluate("(() => { const c = HC.app.project.clips[2]; return [c.x, c.y, c.scale, c.start]; })()")
+    before = where()
+    for x, y in ((v["x"] + v["width"] / 2, v["y"] + v["height"] / 2),):  # the picture
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 90, y + 50, steps=4)
+        assert where() != before
+        page.keyboard.press("Escape")
+        page.mouse.move(x + 150, y + 90, steps=3)
+        assert where() == before, where()
+        page.mouse.up()
+        assert where() == before and page.evaluate("HC.app.selected") is None
+        assert page.locator("#frame").is_hidden()
+    clip = page.locator(".clip.image").bounding_box()  # and a clip on the timeline
+    page.mouse.move(clip["x"] + 80, clip["y"] + 24)
+    page.mouse.down()
+    page.mouse.move(clip["x"] + 300, clip["y"] + 24, steps=4)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert where() == before
+    page.evaluate("HC.app.select(HC.app.project.clips[2].id)")
+    page.locator("#panel-adjust input[type=range]").first.focus()
+    page.keyboard.press("Escape")
+    assert page.evaluate("HC.app.selected") is None
+
     # --- the sidebar, by hand ---
     page.click(".cut >> nth=0")
     page.fill("#panel-transitions .search", "shake")
@@ -152,6 +183,19 @@ with sync_playwright() as pw:
     page.screenshot(path=out / "t3-stickers.png")
 
     page.click("[data-tab=music]")
+    # Your own songs: shown in this tab, playable, and laid under the whole video.
+    page.set_input_files("#music-file", str(out / "my song.mp3"))
+    page.wait_for_selector("[aria-label='Add my song']")
+    page.click("[aria-label='Listen to my song']")
+    page.wait_for_function("[...document.querySelectorAll('.listen')].some(b => b.textContent === '■')")
+    page.screenshot(path=out / "t10-music.png")
+    page.click("[aria-label='Add my song']")
+    song = page.evaluate("HC.app.project.clips.find(c => c.kind === 'audio')")
+    end = page.evaluate("HC.model.duration({ clips: HC.app.project.clips.filter(c => c.kind !== 'audio') })")
+    assert song["start"] == 0 and abs(song["dur"] - end) < 0.01 and song["fadeOut"] == 2, (song, end)
+    page.keyboard.press("Control+z")
+    page.click("#panel-music [aria-label='Remove my song.mp3']")
+    assert page.locator("[aria-label='Add my song']").count() == 0
     page.click("[aria-label='Listen to Good News']")
     page.wait_for_function("[...document.querySelectorAll('.listen')].some(b => b.textContent === '■')", timeout=60000)
     page.click("[aria-label='Add Good News']")

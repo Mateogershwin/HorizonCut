@@ -230,47 +230,90 @@
       audio.onended = stop;
       HC.stopMusicPreview = stop;
       const own = el('button', 'wide', 'Import your own music');
-      own.onclick = () => $('file').click();
+      const songs = el('input');
+      Object.assign(songs, { type: 'file', multiple: true, hidden: true, id: 'music-file', accept: 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac,.opus' });
+      own.onclick = () => songs.click();
+      songs.onchange = async () => {
+        const files = [...songs.files];
+        songs.value = '';
+        own.disabled = true;
+        try { await app.importFiles(files); } finally { own.disabled = false; }
+      };
+      const mine = el('section', 'tracks-list');
+      const made = new Set([...HC.music.TUNES.map((t) => t.name), ...HC.music.SOUNDS].map((n) => n + '.wav'));
       const box = el('input', 'search');
       Object.assign(box, { type: 'search', placeholder: 'Search music and sounds' });
       box.setAttribute('aria-label', 'Search music and sounds');
-      root.append(own, el('p', 'hint after', 'These tunes are made by HorizonCut, so you can use them in any video.'), box);
+      root.append(own, songs, mine, el('p', 'hint after', 'The tunes below are made by HorizonCut, so you can use them in any video.'), box);
 
+      /** `url` gives something to play; `add` puts it on the timeline. */
+      const tuneRow = (name, sub, url, add) => {
+        const row = el('div', 'tune');
+        row.dataset.find = `${name} ${sub}`.toLowerCase();
+        const listen = el('button', 'listen', '▶');
+        listen.setAttribute('aria-label', 'Listen to ' + name);
+        listen.onclick = async () => {
+          const same = playing === listen;
+          stop();
+          if (same) return;
+          player.pause();
+          playing = listen;
+          listen.textContent = '…';
+          const src = await url();
+          if (playing !== listen) return;
+          listen.textContent = '■';
+          audio.src = src;
+          audio.play().catch(stop);
+        };
+        const plus = el('button', 'plus', '+');
+        plus.setAttribute('aria-label', 'Add ' + name);
+        plus.onclick = async () => {
+          stop();
+          plus.disabled = true;
+          plus.textContent = '…';
+          try { await add(); } finally { plus.disabled = false; plus.textContent = '+'; }
+        };
+        const label = el('span');
+        label.append(el('strong', '', name), el('small', '', sub));
+        row.append(listen, label, plus);
+        return row;
+      };
       const list = (title, items, make, add) => {
         const s = el('section', 'tracks-list');
         s.append(el('h3', '', title));
         for (const [name, sub, item] of items) {
-          const row = el('div', 'tune');
-          row.dataset.find = `${name} ${sub}`.toLowerCase();
-          const listen = el('button', 'listen', '▶');
-          listen.setAttribute('aria-label', 'Listen to ' + name);
-          listen.onclick = async () => {
-            const mine = playing === listen;
-            stop();
-            if (mine) return;
-            player.pause();
-            playing = listen;
-            listen.textContent = '…';
+          s.append(tuneRow(name, sub, async () => {
             if (!cache.has(name)) cache.set(name, URL.createObjectURL(await make(item, 16)));
-            if (playing !== listen) return;
-            listen.textContent = '■';
-            audio.src = cache.get(name);
-            audio.play().catch(stop);
-          };
-          const plus = el('button', 'plus', '+');
-          plus.setAttribute('aria-label', 'Add ' + name);
-          plus.onclick = async () => {
-            stop();
-            plus.disabled = true;
-            plus.textContent = '…';
-            try { await add(item); } finally { plus.disabled = false; plus.textContent = '+'; }
-          };
-          const label = el('span');
-          label.append(el('strong', '', name), el('small', '', sub));
-          row.append(listen, label, plus);
-          s.append(row);
+            return cache.get(name);
+          }, () => add(item)));
         }
         root.append(s);
+      };
+      const search = () => {
+        const q = box.value.trim().toLowerCase();
+        for (const r of root.querySelectorAll('.tune')) r.hidden = !r.dataset.find.includes(q);
+        for (const s of root.querySelectorAll('.tracks-list')) s.hidden = !s.querySelector('.tune:not([hidden])');
+      };
+      let shown = '';
+      HC.renderMusic = () => {
+        if (root.hidden) return;
+        const files = app.project.media.filter((m) => m.kind === 'audio' && !made.has(m.name));
+        const key = app.project.id + files.map((m) => m.id + app.project.clips.some((c) => c.mediaId === m.id));
+        if (key === shown) return; // keeps the play button as it is while other things change
+        shown = key;
+        if (playing && mine.contains(playing)) stop();
+        mine.replaceChildren(el('h3', '', 'Your music'), ...files.map((m) => {
+          const row = tuneRow(m.name.replace(/\.[^.]+$/, ''), HC.time(m.duration), async () => HC.media.store.get(m.id).url,
+            () => app.addMusic(m, M.duration({ clips: app.project.clips.filter((c) => c.kind !== 'audio') })));
+          if (!app.project.clips.some((c) => c.mediaId === m.id)) {
+            const x = el('button', 'icon', '×');
+            x.setAttribute('aria-label', 'Remove ' + m.name);
+            x.onclick = () => { stop(); app.project.media = app.project.media.filter((o) => o.id !== m.id); app.commit(); };
+            row.append(x);
+          }
+          return row;
+        }));
+        search();
       };
       list('Music', HC.music.TUNES.map((t) => [t.name, t.mood, t]), HC.music.tune, async (t) => {
         const length = M.duration(app.project);
@@ -281,11 +324,7 @@
         const [m] = await app.importFiles([await HC.music.sound(n)]);
         if (m) app.addFromMedia(m.id);
       });
-      box.oninput = () => {
-        const q = box.value.trim().toLowerCase();
-        for (const r of root.querySelectorAll('.tune')) r.hidden = !r.dataset.find.includes(q);
-        for (const s of root.querySelectorAll('.tracks-list')) s.hidden = !s.querySelector('.tune:not([hidden])');
-      };
+      box.oninput = search;
     }
 
     /* ---------- Captions ---------- */
@@ -485,7 +524,7 @@
       const k = p.section('Shortcuts');
       const list = el('dl', 'keys');
       for (const [key, what] of [
-        ['Space', 'Play or pause'], ['S', 'Split at playhead'], ['Delete', 'Delete clip'],
+        ['Space', 'Play or pause'], ['S', 'Split at playhead'], ['Delete', 'Delete clip'], ['Esc', 'Let go, or cancel a drag'],
         ['Shift Delete', 'Delete and close gap'], ['Ctrl D', 'Duplicate'], ['Ctrl Z', 'Undo'],
         ['← →', 'One frame'], ['Shift ← →', 'One second'], ['Alt drag', 'Move without snapping'], ['Ctrl scroll', 'Zoom timeline'],
       ]) list.append(el('dt', '', key), el('dd', '', what));
@@ -495,6 +534,7 @@
     return () => {
       for (const p of [animation, transitions, adjust, background, settings]) p.render();
       HC.renderCaptions();
+      HC.renderMusic();
     };
   };
 })(globalThis.HC);

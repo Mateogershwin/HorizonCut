@@ -90,14 +90,17 @@
       this.track(go);
     }
 
-    /** Follows the pointer until it is released. */
+    /** Follows the pointer until it is released. Escape puts everything back as it was. */
     track(move, end) {
-      const up = () => {
+      const stop = () => {
+        window.removeEventListener('keydown', key, true);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
-        if (end) end();
       };
+      const up = () => { stop(); if (end) end(); };
+      const key = (e) => { if (e.key === 'Escape') { stop(); this.app.undoDrag(); } };
+      window.addEventListener('keydown', key, true);
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', up);

@@ -36,6 +36,14 @@
       this.refresh();
     },
 
+    /** Drops a drag that is still going, back to the last finished change. */
+    undoDrag() {
+      $('guide-v').hidden = $('guide-h').hidden = true;
+      timeline.showSnap(null);
+      this.project = history.current();
+      this.refresh(true);
+    },
+
     refreshPanel: () => inspector.render(),
 
     /** A finished change to a clip's settings: make sure it can be seen, then commit. */
@@ -556,6 +564,12 @@
 
   window.addEventListener('keydown', (e) => {
     const n = e.target;
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !document.body.classList.contains('at-home')) {
+      // Finish whatever is being typed or slid, then let go of the clip.
+      if (n !== document.body) n.blur();
+      if (n.type !== 'search') app.select(null);
+      return;
+    }
     const typing = n.matches('textarea, select, input:not([type=range]):not([type=color])');
     if (typing || document.querySelector('dialog[open]') || document.body.classList.contains('at-home')) return;
     const mod = e.ctrlKey || e.metaKey;
