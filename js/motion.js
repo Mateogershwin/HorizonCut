@@ -189,6 +189,20 @@
   L('Shake up and down', 'Shake', (t, p) => ({ s: 1 + p * 0.1, dy: p * 0.06 * sin(t * 34) }));
   L('Shake on the beat', 'Shake', (t, p) => { const e = Math.exp(-6 * (t % 0.6)); return { s: 1 + p * 0.1, dx: p * 0.12 * e * sin(t * 60), dy: p * 0.1 * e * cos(t * 53) }; }, 'music');
   L('Jitter', 'Shake', (t, p) => { const f = floor(t * 14); return { s: 1 + p * 0.06, dx: (rnd(f) - 0.5) * p * 0.05, dy: (rnd(f + 50) - 0.5) * p * 0.05 }; }, 'nervous');
+  // Lively at the start of the clip, then perfectly still.
+  const calmBy = (t, end = 1.6) => (t < end ? pow(1 - t / end, 2) : 0);
+  const S = (name, f, tags = '') => L(name, 'Then stop', f, 'settle ends still ' + tags);
+  S('Bounce then stop', (t, p) => ({ dy: -p * 0.5 * calmBy(t) * abs(sin(t * 7.5)) }), 'up down');
+  S('Bounce and shake then stop', (t, p) => { const e = calmBy(t); return { s: 1 + p * 0.12 * e, dy: -p * 0.45 * e * abs(sin(t * 7.5)) + p * 0.05 * e * sin(t * 55), rot: p * 0.08 * e * sin(t * 40) }; }, 'up down');
+  S('Shake up and down then stop', (t, p) => ({ s: 1 + p * 0.1 * calmBy(t), dy: p * 0.22 * calmBy(t) * sin(t * 34) }));
+  S('Shake sideways then stop', (t, p) => ({ s: 1 + p * 0.1 * calmBy(t), dx: p * 0.2 * calmBy(t) * sin(t * 34) }));
+  S('Hard shake then stop', (t, p) => { const e = calmBy(t, 1.2); return { s: 1 + p * 0.3 * e, dx: p * 0.25 * e * wob(t, 47, 9), dy: p * 0.25 * e * wob(t + 2, 41, 8), rot: p * 0.2 * e * sin(t * 37) }; }, 'impact earthquake');
+  S('Zoom bounce then stop', (t, p) => ({ s: 1 + p * 0.6 * calmBy(t) * abs(cos(t * 8)) }), 'pulse');
+  S('Wiggle then stop', (t, p) => ({ rot: p * 0.5 * calmBy(t) * sin(t * 18) }));
+  S('Swing then stop', (t, p) => ({ rot: p * 0.9 * calmBy(t, 2.4) * sin(t * 6) }), 'pendulum');
+  S('Jelly then stop', (t, p) => { const q = p * 0.5 * calmBy(t) * sin(t * 16); return { sx: 1 + q, sy: 1 - q }; }, 'wobble');
+  S('Drop and settle', (t, p) => { const e = calmBy(t, 1.4), q = p * 0.35 * e * abs(sin(t * 9)); return { dy: -p * 0.6 * e * abs(cos(t * 9)), sx: 1 + q, sy: 1 - q }; }, 'fall bounce');
+
   L('Slow zoom in', 'Zoom', (t, p, q) => ({ s: 1 + p * 0.7 * q }));
   L('Slow zoom out', 'Zoom', (t, p, q) => ({ s: 1 + p * 0.7 * (1 - q) }));
   L('Zoom in and out', 'Zoom', (t, p) => ({ s: 1 + p * 0.3 * (0.5 - 0.5 * cos(t * 2)) }), 'breathe');
@@ -226,6 +240,66 @@
   const T = (name, cat, f, tags = '') => TRANS.push({ id: slug(name), name, cat, f, find: `${name} ${cat} ${tags}`.toLowerCase() });
   /** Leave with one mod, swap in the middle, arrive with another. */
   const swap = (k, go) => (k < 0.5 ? { a: go(k * 2, 1), b: null } : { a: null, b: go(2 - k * 2, -1) });
+
+  /* Trending: these can also use the picture effects in fx.js, through `fx`, and paint light on top. */
+  const hump = (k) => sin(k * PI);
+  const still = (k) => clamp(min(k, 1 - k) * 10);
+  const X = (name, f, tags = '') => T(name, 'Trending', f, 'trendy viral popular ' + tags);
+  const burn = (hues, k) => (g, W, H) => {
+    g.globalCompositeOperation = 'screen';
+    hues.forEach((h, i) => {
+      const x = W * (-0.3 + 1.6 * clamp(k * 1.25 - i * 0.12)), y = H * (0.2 + 0.6 * rnd(i + 3)), r = W * (0.35 + 0.25 * rnd(i));
+      const l = g.createRadialGradient(x, y, 0, x, y, r);
+      l.addColorStop(0, `hsl(${h} 100% ${52 + 8 * hump(k)}% / ${hump(k) * 0.85})`);
+      l.addColorStop(1, `hsl(${h} 100% 50% / 0)`);
+      g.fillStyle = l;
+      g.fillRect(0, 0, W, H);
+    });
+  };
+  const mix = (k, m) => ({ a: { ...m, alpha: min(1, 2 - 2 * k) }, b: { ...m, alpha: k } });
+  X('Flash zoom', (k) => ({ ...swap(k, (q, d) => ({ s: d > 0 ? 1 + q * q * 2 : 1 + q * q * 0.8, fx: [['zoomblur', q]] })), over: ['#fff', pow(hump(k), 6)] }), 'white');
+  X('Smooth zoom in', (k) => swap(k, (q, d) => ({ s: d > 0 ? 1 + pow(q, 3) * 3 : 1 - pow(q, 3) * 0.6, fx: [['zoomblur', q]] })), 'velocity');
+  X('Smooth zoom out', (k) => swap(k, (q, d) => ({ s: d > 0 ? 1 - pow(q, 3) * 0.6 : 1 + pow(q, 3) * 3, fx: [['zoomblur', q]] })), 'velocity');
+  for (const [n, d] of [['left', -1], ['right', 1]]) {
+    X(`Smooth spin ${n}`, (k) => swap(k, (q, w) => ({ rot: d * w * pow(q, 3) * 1.6, s: 1 + q * 0.8, fx: [['spinblur', q]] })), 'velocity rotate');
+    X(`Smooth slide ${n}`, (k) => { const e = io(k), fx = [['motionblur', hump(k)]]; return { a: { dx: d * e, fx }, b: { dx: -d * (1 - e), fx } }; }, 'velocity whip');
+    X(`Swipe card ${n}`, (k) => { const e = io(k); return { a: { dx: d * e * 1.3, rot: d * e * 0.5, dy: e * 0.1 }, b: { s: 0.85 + 0.15 * e }, top: 'a' }; }, 'dating app');
+    X(`Carousel ${n}`, (k) => { const e = io(k), z = 1 - 0.35 * hump(k); return { a: { dx: d * e, s: z }, b: { dx: -d * (1 - e), s: z } }; }, 'gallery');
+  }
+  X('Film burn', (k) => ({ ...mix(k, {}), paint: burn([12, 32, 48, 20], k) }), 'light orange old');
+  X('Light sweep', (k) => ({ a: {}, b: { mask: cutBy(wipe([-1, 0]), io(k)) }, paint: burn([45, 200], k) }), 'leak shine');
+  X('Neon burn', (k) => ({ ...mix(k, {}), paint: burn([300, 190, 260, 330], k) }), 'light purple');
+  X('Colour split zoom', (k) => swap(k, (q) => ({ s: 1 + q * q * 1.2, fx: [['rgb', q * 2]] })), 'rgb chromatic');
+  X('Colour split shake', (k) => swap(k, (q) => ({ dx: 0.06 * q * sin(k * 60), dy: 0.05 * q * cos(k * 49), s: 1 + q * 0.15, fx: [['rgb', q * 2.5]] })), 'rgb chromatic');
+  X('Glitch cut', (k) => { const f = floor(k * 12), q = still(k); return swap(k, () => ({ dx: (rnd(f) - 0.5) * 0.2 * q, fx: [['rgb', 2.5 * q * rnd(f + 5)], ['vhs', q]] })); }, 'digital');
+  X('Beat drop', (k) => ({ ...swap(k, (q, d) => (d > 0 ? { s: 1 - 0.15 * q } : { s: 1 + 0.7 * pow(q, 3), dx: 0.05 * q * sin(k * 70), dy: 0.05 * q * cos(k * 61) })), over: ['#fff', k < 0.5 ? 0 : pow(2 - 2 * k, 6) * 0.8] }), 'bass music');
+  X('Camera flash', (k) => ({ ...swap(k, () => ({})), over: ['#fff', k < 0.42 ? 0 : k < 0.5 ? (k - 0.42) / 0.08 : pow(1 - (k - 0.5) / 0.5, 2)] }), 'photo');
+  X('Pixelate', (k) => swap(k, (q) => (q < 0.04 ? {} : { fx: [['pixel', q]] })), 'mosaic censor');
+  X('Dream fade', (k) => mix(k, { blur: 25 * hump(k), fx: [['dream', hump(k)]] }), 'glow memory soft');
+  X('Tape rewind', (k) => { const e = io(k), fx = [['vhs', still(k)]]; return { a: { dy: e, fx }, b: { dy: e - 1, fx } }; }, 'vhs retro');
+  X('TV off and on', (k) => swap(k, (q) => ({ sy: max(0.012, 1 - q * 1.6), sx: q < 0.6 ? 1 : max(0.01, 1 - (q - 0.6) / 0.4) })), 'retro screen');
+  X('Blink', (k) => ({ ...swap(k, (q) => ({ blur: 20 * q })), paint: (g, W, H) => {
+    const o = pow(abs(1 - 2 * k), 0.8);
+    g.fillStyle = '#000';
+    g.beginPath();
+    g.rect(0, 0, W, H);
+    g.ellipse(W / 2, H / 2, W * (0.6 + 0.4 * o), max(0.1, H * 1.05 * o * (0.6 + 0.4 * o)), 0, 0, 7);
+    g.fill('evenodd');
+  } }), 'eye wake up');
+  X('Paper tear', (k) => { const e = io(k); return { a: {}, b: { mask: (P, w, h) => {
+    const n = 26, x = -w / 2 + w * 1.12 * e - w * 0.06;
+    P.moveTo(-w / 2, -h / 2);
+    for (let i = 0; i <= n; i++) P.lineTo(x + (rnd(i) - 0.5) * w * 0.1, -h / 2 + (i * h) / n);
+    P.lineTo(-w / 2, h / 2);
+    P.closePath();
+  } } }; }, 'rip collage');
+  const part = (from, to) => (P, w, h) => P.rect(-w / 2 + w * from - 0.5, -h / 2, w * (to - from) + 1, h);
+  const band = (from, to) => (P, w, h) => P.rect(-w / 2, -h / 2 + h * from - 0.5, w, h * (to - from) + 1);
+  X('Split apart', (k) => { const e = io(k); return { a: [{ mask: part(0, 0.5), dx: -0.5 * e }, { mask: part(0.5, 1), dx: 0.5 * e }], b: { s: 1.2 - 0.2 * e }, top: 'a' }; }, 'halves doors');
+  X('Split up and down', (k) => { const e = io(k); return { a: [{ mask: band(0, 0.5), dy: -0.5 * e }, { mask: band(0.5, 1), dy: 0.5 * e }], b: { s: 1.2 - 0.2 * e }, top: 'a' }; }, 'halves');
+  X('Slices', (k) => { const e = io(k); return { a: [0, 1, 2, 3, 4].map((i) => ({ mask: part(i / 5, (i + 1) / 5), dy: (i % 2 ? 1 : -1) * e })), b: {}, top: 'a' }; }, 'strips cut');
+  X('Stack up', (k) => { const e = io(k); return { a: { s: 1 - 0.18 * e, dy: -0.06 * e }, b: { dy: 1 - e } }; }, 'cards phone scroll');
+  X('Scroll', (k) => { const e = io(k), fx = undefined; return { a: { dy: -e, blur: 14 * hump(k), fx }, b: { dy: 1 - e, blur: 14 * hump(k), fx } }; }, 'swipe up next video');
 
   T('Dissolve', 'Fade', (k) => ({ a: { alpha: min(1, 2 - 2 * k) }, b: { alpha: k } }), 'cross fade');
   for (const [n, c] of Object.entries({ black: '#000000', white: '#ffffff', orange: '#ff8a4c', pink: '#ff6fa5', blue: '#3a6ff0', green: '#3fbf7f', purple: '#7b4fd0' })) {
@@ -357,6 +431,7 @@
     ctx.translate(W / 2, H / 2);
     const blur = apply(ctx, m, W, H, w, h);
     if (blur > 0.5) ctx.filter = `blur(${(blur * H) / 1080}px)`;
+    if (mod.fx) pic = HC.fx.process(pic, [pic.width, pic.height], [0, 0, 1, 1], Math.round(w), Math.round(h), HC.fx.named(mod.fx), 0.5, null);
     ctx.drawImage(pic, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
@@ -376,7 +451,8 @@
       const r = x.f(clamp(((t % 2.2) - 0.5) / 1.1));
       const both = [[a, r.a], [b, r.b]];
       if (r.top === 'a') both.reverse();
-      for (const [pic, m] of both) put(ctx, pic, m, W, H);
+      for (const [pic, m] of both) for (const one of [m].flat()) put(ctx, pic, one, W, H);
+      if (r.paint) { ctx.save(); r.paint(ctx, W, H); ctx.restore(); }
       if (r.over) { ctx.globalAlpha = r.over[1]; ctx.fillStyle = r.over[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     },
   };

@@ -103,6 +103,33 @@
     g.fillRect(0, 0, w, h);
   }
 
+  /** Same as rnd(i) particles drifting round and round. fn(x, y, i) gets positions in shares. */
+  function drift(n, t, speed, fn) {
+    for (let i = 0; i < n; i++) {
+      const v = speed * (0.6 + 0.8 * rnd(i + 200));
+      fn(rnd(i + 1), (((rnd(i + 100) + t * v) % 1) + 1) % 1, i);
+    }
+  }
+  const HEART = new Path2D('M0 38C-30 14-42-2-42-19-42-33-31-42-19-42-11-42-4-38 0-31 4-38 11-42 19-42 31-42 42-33 42-19 42-2 30 14 0 38z');
+  const TWINKLE = new Path2D('M0-50C4-10 10-4 50 0 10 4 4 10 0 50-4 10-10 4-50 0-10-4-4-10 0-50z');
+  function stamp(g, path, x, y, size, rot = 0) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.scale(size / 100, size / 100);
+    g.fill(path);
+    g.restore();
+  }
+  const base = (fn) => (a, t) => step((g, pic) => { g.drawImage(pic, 0, 0); fn(g, a, t, pic); keepShape(g, pic); });
+  const tone = (g, color, mode, alpha = 1) => {
+    g.globalCompositeOperation = mode;
+    g.globalAlpha = alpha;
+    g.fillStyle = color;
+    g.fillRect(0, 0, w, h);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  };
+
   // Applied in this order. `person: true` needs the AI mask.
   const LIST = [
     { id: 'aiblur', name: 'Blur background', group: 'AI', person: true, run: (a) => step((g, pic) => {
@@ -137,6 +164,196 @@
       }
       keepShape(g, pic);
       g.drawImage(person(pic), 0, 0);
+    }) },
+
+    { id: 'neonedge', name: 'Neon edges', group: 'Trending', run: (a, t) => step((g, pic) => {
+      const e = reset(tmp2), d = Math.max(1, u * 0.004);
+      e.filter = 'grayscale(1)';
+      e.drawImage(pic, 0, 0);
+      e.globalCompositeOperation = 'difference';
+      e.drawImage(pic, d, d);
+      e.filter = 'none';
+      e.globalCompositeOperation = 'color-dodge'; // lifts faint edges
+      e.fillStyle = '#c8c8c8';
+      e.fillRect(0, 0, w, h);
+      const c = e.createLinearGradient(0, 0, w, h);
+      for (const i of [0, 0.5, 1]) c.addColorStop(i, `hsl(${(t * 60 + i * 200) % 360} 100% 60%)`);
+      e.globalCompositeOperation = 'multiply';
+      e.fillStyle = c;
+      e.fillRect(0, 0, w, h);
+      g.filter = `brightness(${1 - a * 0.9})`;
+      g.drawImage(pic, 0, 0);
+      g.globalCompositeOperation = 'lighter';
+      g.filter = `blur(${u * 0.008}px)`;
+      g.drawImage(e.canvas, 0, 0);
+      g.filter = 'none';
+      g.drawImage(e.canvas, 0, 0);
+      keepShape(g, pic);
+    }) },
+    { id: 'echo', name: 'Echo', group: 'Trending', run: (a, t) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      for (let i = 5; i > 0; i--) {
+        const z = 1 + i * a * 0.12 * (0.8 + 0.2 * Math.sin(t * 4));
+        g.globalAlpha = 0.28;
+        g.drawImage(pic, (w - w * z) / 2, (h - h * z) / 2, w * z, h * z);
+      }
+      g.globalAlpha = 0.75;
+      g.drawImage(pic, 0, 0);
+    }) },
+    { id: 'duotone', name: 'Two colours', group: 'Trending', run: (a, t) => step((g, pic) => {
+      g.drawImage(pic, 0, 0);
+      const d = reset(tmp2);
+      d.filter = 'grayscale(1) contrast(1.25)';
+      d.drawImage(pic, 0, 0);
+      d.filter = 'none';
+      tone(d, '#ff7ab8', 'multiply');
+      tone(d, '#2b1f8f', 'screen');
+      keepShape(d, pic);
+      g.globalAlpha = a < 0.5 ? a * 2 : 1;
+      g.drawImage(d.canvas, 0, 0);
+    }) },
+    { id: 'rainbow', name: 'Rainbow', group: 'Trending', run: (a, t) => step((g, pic) => {
+      g.filter = `hue-rotate(${(t * 40 + a * 300) % 360}deg) saturate(${1 + a})`;
+      g.drawImage(pic, 0, 0);
+    }) },
+    { id: 'comic', name: 'Comic', group: 'Trending', run: (a) => step((g, pic) => {
+      g.filter = `contrast(${1 + a * 1.4}) saturate(${1 + a * 1.6})`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      const s = Math.max(4, u / 90);
+      g.globalCompositeOperation = 'multiply';
+      g.globalAlpha = a * 0.6;
+      g.fillStyle = '#444';
+      g.beginPath();
+      for (let y = 0, r = 0; y < h + s; y += s, r++) for (let x = r % 2 ? s / 2 : 0; x < w + s; x += s) { g.moveTo(x + s * 0.24, y); g.arc(x, y, s * 0.24, 0, 7); }
+      g.fill();
+      keepShape(g, pic);
+    }) },
+    { id: 'wave', name: 'Wavy', group: 'Trending', run: (a, t) => step((g, pic) => {
+      const n = Math.min(h, 120), s = h / n;
+      g.drawImage(pic, 0, 0);
+      for (let i = 0; i < n; i++) g.drawImage(pic, 0, i * s, w, s, Math.sin(i * 0.16 + t * 4) * a * w * 0.04, i * s, w, s + 0.6);
+    }) },
+    { id: 'kaleido', name: 'Kaleidoscope', group: 'Trending', fixed: true, run: () => step((g, pic) => {
+      for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        g.setTransform(x, 0, 0, y, w / 2, h / 2);
+        g.drawImage(pic, w * 0.25, h * 0.25, w / 2, h / 2, 0, 0, w / 2, h / 2);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }) },
+    { id: 'four', name: 'Four screens', group: 'Trending', fixed: true, run: () => step((g, pic) => {
+      ['none', 'saturate(2)', 'grayscale(1)', 'hue-rotate(160deg)'].forEach((f, i) => {
+        g.filter = f;
+        g.drawImage(pic, ((i % 2) * w) / 2, (i > 1 ? h : 0) / 2, w / 2, h / 2);
+      });
+    }) },
+    { id: 'three', name: 'Three screens', group: 'Trending', fixed: true, run: () => step((g, pic) => {
+      for (let i = 0; i < 3; i++) g.drawImage(pic, 0, h / 3, w, h / 3, 0, (i * h) / 3, w, h / 3);
+    }) },
+    { id: 'hearts', name: 'Floating hearts', group: 'Trending', run: base((g, a, t) => {
+      g.shadowColor = 'rgba(0,0,0,.25)';
+      g.shadowBlur = u * 0.01;
+      drift(Math.round(8 + a * 26), t, -0.16, (x, y, i) => {
+        g.fillStyle = ['#ff4f7b', '#ff86a8', '#e8274f'][i % 3];
+        g.globalAlpha = Math.min(1, y * 4) * 0.95;
+        stamp(g, HEART, (x + 0.03 * Math.sin(t * 2 + i)) * w, (y * 1.2 - 0.1) * h, u * (0.05 + 0.07 * rnd(i + 40)), 0.3 * Math.sin(t * 2 + i));
+      });
+      g.shadowColor = 'transparent';
+    }) },
+    { id: 'sparkle', name: 'Sparkles', group: 'Trending', run: base((g, a, t) => {
+      g.fillStyle = '#fff8d8';
+      for (let i = 0; i < 10 + a * 40; i++) {
+        const life = t * 0.9 + rnd(i) * 3, n = Math.floor(life), q = Math.sin((life - n) * Math.PI);
+        stamp(g, TWINKLE, rnd(i * 5 + n) * w, rnd(i * 9 + n * 3) * h, u * 0.12 * q * (0.4 + rnd(i + 7)));
+      }
+    }) },
+    { id: 'confetti', name: 'Confetti', group: 'Trending', run: base((g, a, t) => drift(Math.round(30 + a * 120), t, 0.35, (x, y, i) => {
+      g.save();
+      g.translate((x + 0.03 * Math.sin(t * 3 + i)) * w, (y * 1.1 - 0.05) * h);
+      g.rotate(t * 3 * (rnd(i) - 0.5) + i);
+      g.scale(1, Math.cos(t * 6 + i));
+      g.fillStyle = ['#ff5a5f', '#ffc93c', '#3ecf74', '#4aa8ff', '#c06bff'][i % 5];
+      g.fillRect(-u * 0.02, -u * 0.012, u * 0.04, u * 0.024);
+      g.restore();
+    })) },
+    { id: 'snow', name: 'Snow', group: 'Trending', run: base((g, a, t) => {
+      g.fillStyle = '#fff';
+      drift(Math.round(40 + a * 160), t, 0.14, (x, y, i) => {
+        g.globalAlpha = 0.5 + 0.5 * rnd(i + 3);
+        g.beginPath();
+        g.arc((x + 0.02 * Math.sin(t + i)) * w, y * h, u * (0.003 + 0.011 * rnd(i + 60)), 0, 7);
+        g.fill();
+      });
+    }) },
+    { id: 'bokeh', name: 'Party lights', group: 'Trending', run: base((g, a, t) => {
+      g.globalCompositeOperation = 'screen';
+      drift(Math.round(10 + a * 24), t, -0.03, (x, y, i) => {
+        g.fillStyle = `hsl(${[35, 320, 200, 50][i % 4]} 100% 65%)`;
+        g.globalAlpha = 0.35 * (0.6 + 0.4 * Math.sin(t * 1.5 + i));
+        g.beginPath();
+        g.arc(x * w, y * h, u * (0.03 + 0.08 * rnd(i + 20)), 0, 7);
+        g.fill();
+      });
+    }) },
+    { id: 'beatflash', name: 'Beat flash', group: 'Trending', run: base((g, a, t) => tone(g, '#fff', 'source-over', a * Math.exp(-7 * (t % 1)))) },
+    { id: 'cinema', name: 'Cinema', group: 'Trending', run: (a) => step((g, pic) => {
+      g.filter = `contrast(${1 + a * 0.2}) saturate(${1 - a * 0.15})`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      tone(g, '#ff9a4a', 'soft-light', a * 0.35);
+      tone(g, '#0a3a52', 'lighten', a * 0.35);
+      g.fillStyle = '#000';
+      const bar = h * 0.24 * a;
+      g.fillRect(0, 0, w, bar);
+      g.fillRect(0, h - bar, w, bar);
+    }) },
+    { id: 'nightvision', name: 'Night vision', group: 'Trending', run: (a, t) => step((g, pic) => {
+      g.filter = `grayscale(${a}) brightness(${1 + a * 0.5}) contrast(1.2)`;
+      g.drawImage(pic, 0, 0);
+      g.filter = 'none';
+      tone(g, '#4dff6a', 'multiply', a);
+      const f = Math.floor(t * 15);
+      g.globalCompositeOperation = 'overlay';
+      g.globalAlpha = a * 0.5;
+      for (let x = -rnd(f) * 256; x < w; x += 256) for (let y = -rnd(f + 5) * 256; y < h; y += 256) g.drawImage(grainTile(), x, y);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      vignette(g, a);
+      keepShape(g, pic);
+    }) },
+    { id: 'rec', name: 'Recording', group: 'Trending', fixed: true, run: base((g, a, t) => {
+      const m = u * 0.06, l = u * 0.1;
+      g.strokeStyle = '#fff';
+      g.lineWidth = Math.max(1, u * 0.006);
+      g.beginPath();
+      for (const [x, y, sx, sy] of [[m, m, 1, 1], [w - m, m, -1, 1], [m, h - m, 1, -1], [w - m, h - m, -1, -1]]) {
+        g.moveTo(x + sx * l, y);
+        g.lineTo(x, y);
+        g.lineTo(x, y + sy * l);
+      }
+      g.stroke();
+      g.font = `600 ${u * 0.055}px Courier New, monospace`;
+      g.textBaseline = 'middle';
+      g.fillStyle = '#ff3b3b';
+      if (t % 1 < 0.6) { g.beginPath(); g.arc(m * 2, m * 2.1, u * 0.02, 0, 7); g.fill(); }
+      g.fillStyle = '#fff';
+      g.fillText('REC', m * 2 + u * 0.04, m * 2.1);
+      const s = Math.floor(t);
+      g.textAlign = 'right';
+      g.fillText(`00:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`, w - m * 1.7, m * 2.1);
+      g.textAlign = 'left';
+    }) },
+    { id: 'polaroid', name: 'Instant photo', group: 'Trending', fixed: true, run: () => step((g, pic) => {
+      const b = u * 0.05, foot = u * 0.17, k = Math.max((w - 2 * b) / w, (h - b - foot) / h);
+      g.fillStyle = '#fbf8f0';
+      g.fillRect(0, 0, w, h);
+      g.save();
+      g.beginPath();
+      g.rect(b, b, w - 2 * b, h - b - foot);
+      g.clip();
+      g.filter = 'contrast(.92) sepia(.18) saturate(1.15)';
+      g.drawImage(pic, (w - w * k) / 2, b + (h - b - foot - h * k) / 2, w * k, h * k);
+      g.restore();
     }) },
 
     { id: 'blur', name: 'Soft blur', group: 'Blur', run: (a) => step((g, pic) => {
@@ -265,6 +482,8 @@
   const byId = Object.fromEntries(LIST.map((e) => [e.id, e]));
 
   const active = (clip) => LIST.filter((e) => clip.fx && clip.fx[e.id] !== undefined).map((e) => [e, clip.fx[e.id]]);
+  /** [[id, amount]] -> what process() takes. Used by transitions. */
+  const named = (list) => (list || []).map(([id, amount]) => [byId[id], amount]);
   const needsPerson = (clip) => active(clip).some(([e]) => e.person);
 
   /** Draws `src` (cropped to `cut`, as shares of its size) at pw x ph with the effects applied. */
@@ -373,5 +592,5 @@
     for (const c of tiles) if (c.isConnected) run(c, t); else tiles.delete(c);
   }, 70);
 
-  HC.fx = { LIST, GROUPS: ['AI', 'Blur', 'Style', 'Motion'], byId, active, needsPerson, process, tile, pictureTile, samplePicture, DEFAULT: 0.5 };
+  HC.fx = { LIST, GROUPS: ['Trending', 'AI', 'Blur', 'Style', 'Motion'], byId, active, named, needsPerson, process, tile, pictureTile, samplePicture, DEFAULT: 0.5 };
 })(globalThis.HC);

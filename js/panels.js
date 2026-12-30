@@ -379,37 +379,86 @@
       };
     }
 
+    /* ---------- Background ---------- */
+    const background = new Panel(app, 'background', () => app.project, '', (p) => {
+      const isPic = () => p.c.background === 'blur' || p.c.background.startsWith('m:');
+      const use = (value, blur) => {
+        p.c.background = value;
+        if (blur !== undefined) { p.c.bgBlur = blur; p.c.bgZoom = 1; }
+        if (!p.c.frame && value !== '#000000') p.c.frame = 0.07; // so it can be seen
+        app.commit();
+      };
+      const sizes = el('div');
+      p.slider(sizes, 'Size', 0, 0.4, 0.005, ...p.num('frame'), (v) => pct(v / 0.4), 0);
+      const quick = el('div', 'segments four');
+      for (const [name, v] of [['None', 0], ['Small', 0.05], ['Medium', 0.12], ['Large', 0.22]]) {
+        const b = el('button', '', name);
+        b.onclick = () => { p.c.frame = v; app.commit(); };
+        p.updaters.push(() => b.setAttribute('aria-pressed', String(Math.abs(p.c.frame - v) < 0.001)));
+        quick.append(b);
+      }
+      sizes.append(quick);
+      p.slider(sizes, 'Corners', 0, 0.15, 0.005, ...p.num('corners'), (v) => pct(v / 0.15), 0.04);
+      p.root.append(el('p', 'hint', 'How much background shows around your video.'), sizes, el('h3', '', 'Background'));
+
+      const swatches = el('div', 'swatches');
+      const add = (value, name, css, blur) => {
+        const b = el('button', 'swatch', value === 'blur' ? 'Blur' : '');
+        b.style.background = css;
+        b.title = name;
+        b.setAttribute('aria-label', name + ' background');
+        b.onclick = () => use(value, blur);
+        p.updaters.push(() => b.setAttribute('aria-pressed', String(p.c.background === value)));
+        swatches.append(b);
+      };
+      add('#000000', 'Black', '#000');
+      add('#ffffff', 'White', '#fff');
+      add('blur', 'Blurred video', '', 0.5);
+      for (const [name, c] of Object.entries(HC.render.GRADIENTS)) add('g:' + name, name, `linear-gradient(135deg, ${c})`);
+      p.root.append(swatches);
+      p.color(p.root, 'Own colour', () => (p.c.background[0] === '#' ? p.c.background : '#000000'), (v) => { p.c.background = v; });
+
+      const file = el('input');
+      Object.assign(file, { type: 'file', accept: 'image/*', hidden: true, id: 'bg-file' });
+      file.onchange = async () => {
+        const f = file.files[0];
+        file.value = '';
+        const [m] = f ? await app.importFiles([f]) : [];
+        if (!m) return;
+        if (m.kind === 'image') use('m:' + m.id, 0);
+        else app.toast('Choose a photo or picture for the background.');
+      };
+      const choose = el('button', 'wide', 'Use my own picture');
+      choose.onclick = () => file.click();
+      p.root.append(choose, file);
+      const pic = el('div', 'after');
+      p.slider(pic, 'Zoom', 1, 4, 0.05, ...p.num('bgZoom'), pct, 1);
+      p.slider(pic, 'Blur', 0, 1, 0.01, ...p.num('bgBlur'), pct, 0.5);
+      p.root.append(pic);
+      p.updaters.push(() => { pic.hidden = !isPic(); });
+    });
+
     /* ---------- Settings ---------- */
     const settings = new Panel(app, 'settings', () => app.project, '', (p) => {
       p.open = { Shortcuts: false };
       const s = p.section('Video');
       p.select(s, 'Size', [
         ['16:9', 'YouTube, X (16:9)'], ['9:16', 'TikTok, Reels, Shorts (9:16)'], ['4:5', 'Instagram post (4:5)'], ['1:1', 'Square (1:1)'],
+        ['4:3', 'Classic TV (4:3)'], ['21:9', 'Cinema (21:9)'], ['3:1', 'X header (3:1)'], ['custom', 'My own size'],
       ], ...p.num('ratio'));
 
-      const f = p.section('Background and frame');
-      const swatches = el('div', 'swatches');
-      const add = (value, name, css) => {
-        const b = el('button', 'swatch', value === 'blur' ? 'Blur' : '');
-        b.style.background = css;
-        b.title = name;
-        b.setAttribute('aria-label', name + ' background');
-        b.onclick = () => {
-          p.c.background = value;
-          if (!p.c.frame && value !== '#000000' && value !== 'blur') p.c.frame = 0.07; // so it can be seen
-          app.commit();
-        };
-        p.updaters.push(() => b.setAttribute('aria-pressed', String(p.c.background === value)));
-        swatches.append(b);
-      };
-      add('#000000', 'Black', '#000');
-      add('#ffffff', 'White', '#fff');
-      add('blur', 'Blurred video', '');
-      for (const [name, c] of Object.entries(HC.render.GRADIENTS)) add('g:' + name, name, `linear-gradient(135deg, ${c})`);
-      f.append(swatches);
-      p.color(f, 'Own colour', () => (p.c.background[0] === '#' ? p.c.background : '#000000'), (v) => { p.c.background = v; });
-      p.slider(f, 'Frame', 0, 0.25, 0.005, ...p.num('frame'), (v) => pct(v * 4), 0);
-      p.slider(f, 'Corners', 0, 0.15, 0.005, ...p.num('corners'), (v) => pct(v / 0.15), 0.04);
+      const own = el('div', 'custom-size');
+      const nums = [0, 1].map((i) => {
+        const n = el('input');
+        Object.assign(n, { type: 'number', min: 100, max: 8000 });
+        n.setAttribute('aria-label', i ? 'Height' : 'Width');
+        n.onchange = () => { if (+n.value >= 1) p.c.custom[i] = Math.round(+n.value); app.commit(); };
+        p.updaters.push(() => { if (document.activeElement !== n) n.value = p.c.custom[i]; });
+        return n;
+      });
+      own.append(nums[0], el('span', '', 'by'), nums[1]);
+      s.append(own);
+      p.updaters.push(() => { own.hidden = p.c.ratio !== 'custom'; });
 
       const e = p.section('Editor');
       const check = (label, key, note) => {
@@ -440,7 +489,7 @@
     });
 
     return () => {
-      for (const p of [animation, transitions, adjust, settings]) p.render();
+      for (const p of [animation, transitions, adjust, background, settings]) p.render();
       HC.renderCaptions();
     };
   };

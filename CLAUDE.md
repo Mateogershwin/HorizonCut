@@ -12,7 +12,7 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 - `js/model.js`: project data and timeline maths. No DOM, tested in Node.
 - `js/render.js`: `draw(ctx, project, time, source, maskOf)` draws one frame. Preview and export share it.
 - `js/fx.js`: effects as pure functions of (picture, amount, time). Randomness must come from `rnd(n)`, never `Math.random`.
-- `js/motion.js`: animations, whole-clip moves and transitions, as pure functions returning a "mod". Add one with `A(...)`, `L(...)` or `T(...)`; `tests/library.py` checks that each starts and ends cleanly.
+- `js/motion.js`: animations, whole-clip moves and transitions, as pure functions returning a "mod". Add one with `A(...)`, `L(...)` or `T(...)`; `tests/library.py` checks that each starts and ends cleanly. A transition may also return an array of mods for one clip (to cut it in pieces), `fx: [[id, amount]]` in a mod, `over: [colour, alpha]`, and `paint(ctx, W, H)`. Keep flashes to one a second or fewer.
 - `js/music.js`: tunes and sounds, synthesised. Never add recordings without a clear licence.
 - `js/panels.js`: the sidebar panels. `Controls` in `inspector.js` holds the shared sliders and menus.
 - `js/ai.js`: person mask (MediaPipe, bundled in `vendor/person` as base64).

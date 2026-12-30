@@ -175,8 +175,8 @@
       const s = this.section('Crop and effects');
       const crop = el('button', 'wide', 'Crop');
       crop.onclick = () => this.app.crop();
-      const frame = el('button', 'wide', 'Background and frame');
-      frame.onclick = () => this.app.openTab('settings');
+      const frame = el('button', 'wide', 'Background');
+      frame.onclick = () => this.app.openTab('background');
       s.append(crop, frame);
       const on = HC.fx.active(c0);
       if (!on.length) s.append(el('p', 'hint after', 'Add blurs and AI effects from the Effects tab.'));

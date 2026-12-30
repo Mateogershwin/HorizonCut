@@ -27,7 +27,7 @@ body { margin: 0; background: var(--deep); color: var(--text); font: 13px/1.45 v
 }
 #editor > header { grid-column: 1 / -1; }
 #rail { grid-row: 2 / 4; background: var(--panel); border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; padding: 6px 4px; gap: 2px; scrollbar-width: thin; }
-#rail button { background: none; border: 0; border-radius: 6px; color: var(--muted); font-size: 11px; padding: 7px 0 6px; display: grid; justify-items: center; gap: 3px; flex: none; }
+#rail button { letter-spacing: -.01em; background: none; border: 0; border-radius: 6px; color: var(--muted); font-size: 11px; padding: 7px 0 6px; display: grid; justify-items: center; gap: 3px; flex: none; }
 #rail button:hover { color: var(--text); background: var(--raised); }
 #rail button[aria-selected=true] { background: var(--raised); color: var(--sun); }
 #rail svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -211,6 +211,8 @@ summary { font-weight: 600; cursor: pointer; padding: 2px 0; } details[open] > s
 .search { width: 100%; margin-bottom: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; } .chips button { padding: 2px 9px; font-size: 12px; border-radius: 99px; }
 .segments { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 4px; margin-bottom: 8px; }
+.segments.four { grid-template-columns: repeat(4, 1fr); } .segments.four button { padding: 5px 2px; font-size: 12px; }
+.custom-size { display: flex; align-items: center; gap: 8px; } .custom-size input { width: 80px; }
 .fx-tile.none { aspect-ratio: 16/9; align-self: start; background: #0b1014; color: var(--muted); padding: 0; }
 .stickers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .stickers button { padding: 4px; } .stickers canvas { width: 100%; display: block; }
 .tracks-list { margin-top: 12px; }

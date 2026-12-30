@@ -86,6 +86,10 @@ with sync_playwright() as pw:
         if (e < 0.97 || (s > 0.999 && !/shake|zoom|flicker|fade|blur|jump/.test(x.id)) || Math.abs(o - s) > 0.02) bad.push([x.id, s, e, o]);
       }
       c.animOut = 'none';
+      for (const x of HC.motion.LOOPS.filter(x => x.cat === 'Then stop')) {
+        const m = HC.motion.full(x.f(2.5, 1, 0.5));
+        if (m.dx || m.dy || m.rot || m.sx !== 1 || m.sy !== 1) bad.push(['does not stop', x.id]);
+      }
       for (const x of HC.motion.LOOPS) { c.animLoop = x.id; for (const t of [0, 0.7, 1.9]) if (!(share(c.start + t, 1) >= 0)) bad.push(x.id); }
       c.animLoop = 'none';
       return bad; }""")
@@ -150,8 +154,40 @@ with sync_playwright() as pw:
     page.evaluate("HC.app.select(null); HC.app.player.seek(1.2)")
     page.wait_for_timeout(400)
     page.screenshot(path=out / "t5-captions.png")
-    page.click("[data-tab=settings]")
+    # Background: bigger means the video gets smaller; pictures, zoom and blur work.
+    page.click("[data-tab=background]")
+    page.evaluate("HC.app.player.seek(0.5)")
     page.click("[aria-label='Ocean background']")
+    wide = lambda: page.evaluate("HC.render.box(HC.app.project, HC.app.project.clips[0]).w")
+    sizes = []
+    for name in ("None", "Small", "Medium", "Large"):
+        page.click(f"#panel-background >> text='{name}'")
+        page.wait_for_timeout(80)
+        sizes.append(wide())
+    assert sizes[0] == 1920 and sizes == sorted(sizes, reverse=True) and sizes[3] < 1200, sizes
+    s = page.locator("#panel-background input[type=range]").first
+    s.evaluate("e => { e.value = 0.4; e.oninput(); e.onchange(); }")
+    assert wide() < 500, wide()
+    page.set_input_files("#bg-file", str(out / "huge.png"))
+    page.wait_for_function("HC.app.project.background.startsWith('m:')")
+    page.wait_for_timeout(300)
+    r, g, b = page.evaluate("px(20, 20)")
+    assert b > 200 and r < 100, (r, g, b)
+    page.screenshot(path=out / "t7-background.png")
+    page.click("[aria-label='Blurred video background']")
+    page.wait_for_timeout(300)
+    r, g, b = page.evaluate("px(20, 20)")
+    assert r > 120 and g < 60, (r, g, b)
+    page.click("[aria-label='Ocean background']")
+    page.click("#panel-background >> text='Medium'")
+    page.wait_for_timeout(200)
+    page.screenshot(path=out / "t8-background.png")
+    page.click("[data-tab=settings]")
+    page.select_option("#panel-settings select", "custom")
+    page.fill("[aria-label=Width]", "1500")
+    page.fill("[aria-label=Height]", "500")
+    page.keyboard.press("Tab")
+    assert page.evaluate("HC.model.size(HC.app.project)") == [3240, 1080]
     page.click("text=Show where app buttons")
     page.select_option("#panel-settings select", "9:16")
     page.wait_for_timeout(300)

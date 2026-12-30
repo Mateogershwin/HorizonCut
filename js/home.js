@@ -36,14 +36,14 @@
     wanted = id;
     $('quick-file').click();
   }
-  $('home-fx').replaceChildren(...['AI', 'Blur'].map((group) => {
+  $('home-fx').replaceChildren(...['Trending', 'AI', 'Blur'].map((group) => {
     const s = el('section');
-    s.append(el('h2', '', group === 'AI' ? 'AI effects for people' : 'Blur effects'));
+    s.append(el('h2', '', { AI: 'AI effects for people', Trending: 'Trending effects', Blur: 'Blur effects' }[group]));
     s.append(el('p', 'hint', group === 'AI'
       ? 'Finds the person in your video or photo. It runs on your computer, so nothing is uploaded.'
       : 'Pick one, choose a video or photo, and it opens ready to go.'));
     const grid = el('div', 'fx-grid');
-    for (const e of HC.fx.LIST) if (e.group === group) grid.append(HC.fx.tile(e.id, () => pick(e.id)));
+    for (const e of HC.fx.LIST) if (e.group === group && grid.children.length < 10) grid.append(HC.fx.tile(e.id, () => pick(e.id)));
     s.append(grid);
     return s;
   }));

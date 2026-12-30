@@ -12,6 +12,9 @@
     '9:16': [1080, 1920],
     '1:1': [1080, 1080],
     '4:5': [1080, 1350],
+    '4:3': [1440, 1080],
+    '21:9': [2520, 1080],
+    '3:1': [3240, 1080],
   };
 
   let counter = 0;
@@ -23,7 +26,10 @@
       id: uid('p'),
       name: 'Untitled project',
       ratio: '16:9',
-      background: '#000000', // a colour, 'g:<name>' for a gradient, or 'blur' for the blurred main clip
+      background: '#000000', // a colour, 'g:<name>' for a gradient, 'm:<media id>' for a picture, or 'blur' for the main clip
+      bgBlur: 0.5, // for 'blur' and picture backgrounds
+      bgZoom: 1,
+      custom: [1920, 1080], // used when ratio is 'custom'
       frame: 0, // gap around main-track clips, as a share of the short side
       corners: 0.04,
       media: [], // {id, name, kind: 'video'|'audio'|'image', duration, w, h}
@@ -37,7 +43,12 @@
     };
   }
 
-  const size = (p) => RATIOS[p.ratio] || RATIOS['16:9'];
+  /** Project size. The short side is always 1080, so text and effects look alike in every shape. */
+  function size(p) {
+    if (p.ratio !== 'custom') return RATIOS[p.ratio] || RATIOS['16:9'];
+    const r = Math.min(4, Math.max(0.25, p.custom[0] / p.custom[1] || 1));
+    return r >= 1 ? [Math.round(1080 * r), 1080] : [1080, Math.round(1080 / r)];
+  }
   const trackType = (kind) => (kind === 'audio' ? 'audio' : 'visual');
   const isTimed = (c) => c.kind === 'video' || c.kind === 'audio';
   const clipEnd = (c) => c.start + c.dur;

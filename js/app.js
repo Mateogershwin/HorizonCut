@@ -319,7 +319,7 @@
       card.append(pic, add);
       if (m.kind !== 'image') card.append(el('span', 'len', HC.time(m.duration)));
       card.append(el('span', 'card-name', m.name));
-      const used = p.clips.some((c) => c.mediaId === m.id);
+      const used = p.clips.some((c) => c.mediaId === m.id) || p.background === 'm:' + m.id;
       if (!used) {
         const x = el('button', 'remove', '×');
         x.setAttribute('aria-label', 'Remove ' + m.name);
@@ -377,6 +377,14 @@
     s.append(grid);
     return s;
   }));
+  $('fx-search').placeholder = `Search ${HC.fx.LIST.length} effects`;
+  $('fx-search').oninput = () => {
+    const q = $('fx-search').value.trim().toLowerCase();
+    for (const s of $('fx-groups').children) {
+      for (const b of s.querySelectorAll('.fx-tile')) b.hidden = !(b.textContent + ' ' + s.firstChild.textContent).toLowerCase().includes(q);
+      s.hidden = !s.querySelector('.fx-tile:not([hidden])');
+    }
+  };
   HC.ai.onLoading = (on) => { $('ai-busy').hidden = !on; };
   player.onError = (e) => toast('AI effect failed: ' + e.message);
 

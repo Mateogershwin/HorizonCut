@@ -48,6 +48,7 @@
   <button role="tab" data-tab="captions" aria-selected="false" aria-controls="panel-captions"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h5M15 11h2M7 15h3M13 15h4"/></svg>Captions</button>
   <button role="tab" data-tab="music" aria-selected="false" aria-controls="panel-music"><svg viewBox="0 0 24 24"><circle cx="7" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path d="M10 18V6l10-2v12"/></svg>Music</button>
   <button role="tab" data-tab="adjust" aria-selected="false" aria-controls="panel-adjust"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Adjust</button>
+  <button role="tab" data-tab="background" aria-selected="false" aria-controls="panel-background"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7.5" y="8" width="9" height="8" rx="1"/></svg>Background</button>
   <button role="tab" data-tab="settings" aria-selected="false" aria-controls="panel-settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/></svg>Settings</button>
 </nav>
 
@@ -64,6 +65,7 @@
     </div>
     <div id="panel-effects" role="tabpanel" aria-label="Effects" hidden>
       <p class="hint">Click to add to the selected clip. Click again to remove.</p>
+      <input id="fx-search" class="search" type="search" aria-label="Search effects">
       <div id="fx-groups"></div>
     </div>
     <div id="panel-animation" role="tabpanel" aria-label="Animation" hidden></div>
@@ -72,6 +74,7 @@
     <div id="panel-captions" role="tabpanel" aria-label="Captions" hidden></div>
     <div id="panel-music" role="tabpanel" aria-label="Music" hidden></div>
     <div id="panel-adjust" role="tabpanel" aria-label="Adjust" hidden></div>
+    <div id="panel-background" role="tabpanel" aria-label="Background" hidden></div>
     <div id="panel-settings" role="tabpanel" aria-label="Settings" hidden></div>
   </aside>
 

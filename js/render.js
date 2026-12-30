@@ -43,16 +43,24 @@
       ctx.fillStyle = g;
     }
     ctx.fillRect(0, 0, W, H);
-    if (p.background !== 'blur' || !src) return;
-    // Blurring a small copy looks the same and is far quicker.
-    tiny.width = 160;
-    tiny.height = Math.round((160 * H) / W);
-    const m = M.getMedia(p, clip.mediaId);
-    const k = Math.max(tiny.width / m.w, tiny.height / m.h) * 1.15;
-    const g = tiny.getContext('2d');
-    g.filter = 'blur(6px) brightness(.75)';
-    g.drawImage(src, (tiny.width - m.w * k) / 2, (tiny.height - m.h * k) / 2, m.w * k, m.h * k);
+    let pic = src, m = clip && clip.mediaId && M.getMedia(p, clip.mediaId);
+    if (p.background.startsWith('m:')) {
+      m = M.getMedia(p, p.background.slice(2));
+      pic = m && (HC.media.store.get(m.id) || {}).img;
+    } else if (p.background !== 'blur') return;
+    if (!pic || !m) return;
+    const cover = (g, w, h, over) => {
+      const k = Math.max(w / m.w, h / m.h) * p.bgZoom * over;
+      g.drawImage(pic, (w - m.w * k) / 2, (h - m.h * k) / 2, m.w * k, m.h * k);
+    };
     ctx.imageSmoothingQuality = 'high';
+    if (p.bgBlur < 0.02) { cover(ctx, W, H, 1); return; }
+    // Blurring a small copy looks the same and is far quicker.
+    tiny.width = p.bgBlur < 0.3 ? 480 : 160;
+    tiny.height = Math.round((tiny.width * H) / W);
+    const g = tiny.getContext('2d');
+    g.filter = `blur(${(p.bgBlur * 12 * tiny.width) / 160}px)` + (p.background === 'blur' ? ' brightness(.75)' : '');
+    cover(g, tiny.width, tiny.height, 1 + p.bgBlur * 0.3);
     ctx.drawImage(tiny, 0, 0, W, H);
   }
 
@@ -131,7 +139,12 @@
       const r = style.f(Math.max(0, (t - clip.start) / tr.dur));
       const both = [[tr.prev, r.a], [clip, r.b]];
       if (r.top === 'a') both.reverse();
-      for (const [c, mod] of both) if (mod) drawClip(ctx, p, c, t, k, source, maskOf, mod);
+      for (const [c, m] of both) for (const mod of [m].flat()) if (mod) drawClip(ctx, p, c, t, k, source, maskOf, mod);
+      if (r.paint) {
+        ctx.save();
+        r.paint(ctx, W, H);
+        ctx.restore();
+      }
       if (r.over) {
         ctx.globalAlpha = Math.min(1, Math.max(0, r.over[1]));
         ctx.fillStyle = r.over[0];
@@ -147,7 +160,7 @@
     const src = clip.mediaId ? source(clip) : null;
     if (clip.mediaId && !src) return;
     const l = layout(p, clip), b = box(p, clip);
-    const fx = clip.mediaId ? HC.fx.active(clip) : [];
+    const fx = clip.mediaId ? HC.fx.active(clip).concat(HC.fx.named(mod && mod.fx)) : [];
     const move = { dx: 0, dy: 0, rot: 0, scale: 1 };
     for (const [e, amt] of fx) if (e.move) e.move(move, amt, t - clip.start, clip.dur);
     const own = HC.motion.forClip(clip, t, !!mod, !!mod);
