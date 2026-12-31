@@ -273,7 +273,8 @@
 
     ensure(c) {
       let e = this.els.get(c.id);
-      if (e) return e;
+      if (e && e.el.localName === c.kind) return e;
+      if (e) this.drop(c.id); // switched between picture and sound only
       const el = this.spare[c.kind].pop() || this.make(c.kind);
       el.muted = false;
       el.src = HC.media.store.get(c.mediaId).url;

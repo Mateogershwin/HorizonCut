@@ -128,6 +128,24 @@
     return list.find((t) => isFree(p, t.id, start, dur)) || addTrack(p, type);
   }
 
+  /** Turns a video clip into just its sound, or back. How it looked is kept for when the picture returns. */
+  function setPicture(p, c, on) {
+    const m = getMedia(p, c.mediaId);
+    if (!m || m.kind !== 'video' || on === (c.kind === 'video')) return;
+    c.kind = on ? 'video' : 'audio';
+    if (on) for (const [k, v] of Object.entries(newClip('video'))) if (c[k] === undefined) c[k] = v;
+    if (!on) c.dur = Math.max(MIN_DUR, Math.min(c.dur, (m.duration - c.in) / c.speed)); // there is no last frame to hold
+  }
+
+  /** The same, moving the clip to a track where it fits at the same time. */
+  function showPicture(p, id, on) {
+    const c = getClip(p, id), was = c.kind;
+    setPicture(p, c, on);
+    if (c.kind === was) return;
+    const main = mainTrack(p);
+    c.track = (on && isFree(p, main.id, c.start, c.dur, id) ? main : trackWithRoom(p, trackType(c.kind), c.start, c.dur)).id;
+  }
+
   function split(p, id, t) {
     const c = getClip(p, id);
     if (!c || t < c.start + MIN_DUR || t > clipEnd(c) - MIN_DUR) return null;
@@ -474,7 +492,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, setPicture, showPicture, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

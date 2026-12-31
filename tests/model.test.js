@@ -211,3 +211,16 @@ test('gold keeps spreading across a cut', () => {
   assert.equal(M.fxOn(right, 'midas', 3.9), true);
   assert.deepEqual(M.fxSpan(right, 'midas'), [0, 4]);
 });
+
+test('a video can be just its sound, and gets its look back', () => {
+  const { p, add } = setup();
+  const a = add(0, 12, { scale: 0.5, fx: { blur: 0.4 } }), b = add(12, 2);
+  M.showPicture(p, a.id, false);
+  assert.deepEqual([a.kind, a.track, a.start, a.dur, b.start], ['audio', 'a1', 0, 10, 12]); // no frozen frame to hold
+  M.showPicture(p, a.id, true);
+  assert.deepEqual([a.kind, a.track, a.scale, a.fx.blur], ['video', 'v1', 0.5, 0.4]);
+  const song = M.newClip('audio', { mediaId: 'm', track: 'a1', start: 0, dur: 4 });
+  p.clips.push(song);
+  M.showPicture(p, song.id, true); // Main is busy, so it goes in front
+  assert.deepEqual([song.kind, song.track, song.scale], ['video', 'v2', 1]);
+});

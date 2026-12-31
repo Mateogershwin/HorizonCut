@@ -163,6 +163,8 @@
           if (a !== null && (b === null || Math.abs(a - start) <= Math.abs(b - start - c.dur))) { start = a; line = a; }
           else if (b !== null) { start = b - c.dur; line = b; }
           const over = p.tracks.find((t) => t.id === this.trackAt(ev.clientY));
+          // A video dropped on a sound track is just its sound, and gets its picture back above.
+          if (over && over.type !== M.trackType(c.kind)) M.setPicture(p, c, over.type === 'visual');
           if (over && over.type === M.trackType(c.kind)) c.track = over.id;
           if (follow && c.track === orig.track) M.moveWithLater(p, c.id, start);
           else c.start = M.nearestFree(p, c.track, start, c.dur, c.id);
@@ -295,7 +297,7 @@
       }
       n.addEventListener('pointerdown', (e) => this.grab(e, c, 'move'));
       // One bar for each effect: drag its ends to make it shorter or longer, or drag it along.
-      if (media && w > 60) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
+      if (media && c.kind !== 'audio' && w > 60) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
         const [a, b] = M.fxSpan(c, fx.id);
         const bar = el('div', 'fx-bar', fx.name);
         bar.dataset.fx = fx.id;
@@ -330,7 +332,7 @@
       cv.height = H;
       cv.style.left = from + 'px';
       const g = cv.getContext('2d');
-      const pics = media.kind === 'image' ? [s.img] : s.thumbs;
+      const pics = c.kind === 'audio' ? null : media.kind === 'image' ? [s.img] : s.thumbs;
       if (pics && pics.length) {
         const tw = Math.max(8, (H * media.w) / media.h);
         for (let x = Math.floor(from / tw) * tw; x < to; x += tw) {

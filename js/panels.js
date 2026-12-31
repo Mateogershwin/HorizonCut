@@ -247,9 +247,9 @@
       const stop = () => { audio.pause(); if (playing) { playing.textContent = '▶'; playing = null; } };
       audio.onended = stop;
       HC.stopMusicPreview = stop;
-      const own = el('button', 'wide', 'Import your own music');
+      const own = el('button', 'wide', 'Import music or a video');
       const songs = el('input');
-      Object.assign(songs, { type: 'file', multiple: true, hidden: true, id: 'music-file', accept: 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac,.opus' });
+      Object.assign(songs, { type: 'file', multiple: true, hidden: true, id: 'music-file', accept: 'audio/*,video/*,.mp4,.mov,.mp3,.m4a,.aac,.wav,.ogg,.flac,.opus' });
       own.onclick = () => songs.click();
       songs.onchange = async () => {
         const files = [...songs.files];
@@ -315,13 +315,13 @@
       let shown = '';
       HC.renderMusic = () => {
         if (root.hidden) return;
-        const files = app.project.media.filter((m) => m.kind === 'audio' && !made.has(m.name));
+        const files = app.project.media.filter((m) => m.kind !== 'image' && !made.has(m.name));
         const key = app.project.id + files.map((m) => m.id + app.project.clips.some((c) => c.mediaId === m.id));
         if (key === shown) return; // keeps the play button as it is while other things change
         shown = key;
         if (playing && mine.contains(playing)) stop();
         mine.replaceChildren(el('h3', '', 'Your music'), ...files.map((m) => {
-          const row = tuneRow(m.name.replace(/\.[^.]+$/, ''), HC.time(m.duration), async () => HC.media.store.get(m.id).url,
+          const row = tuneRow(m.name.replace(/\.[^.]+$/, ''), HC.time(m.duration) + (m.kind === 'video' ? ', sound from a video' : ''), async () => HC.media.store.get(m.id).url,
             () => app.addMusic(m, M.duration({ clips: app.project.clips.filter((c) => c.kind !== 'audio') })));
           if (!app.project.clips.some((c) => c.mediaId === m.id)) {
             const x = el('button', 'icon', '×');

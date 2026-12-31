@@ -309,7 +309,7 @@ summary { font-weight: 600; font-size: 15px; cursor: pointer; padding: 2px 0; } 
 .search { width: 100%; margin-bottom: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; } .chips button { padding: 3px 10px; font-size: 13px; border-radius: 99px; }
 .segments { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 4px; margin-bottom: 8px; }
-.segments.four { grid-template-columns: repeat(4, 1fr); } .segments.four button { padding: 5px 2px; font-size: 12px; }
+.segments.two { grid-template-columns: 1fr 1fr; } .segments.four { grid-template-columns: repeat(4, 1fr); } .segments.four button { padding: 5px 2px; font-size: 12px; }
 .custom-size { display: flex; align-items: center; gap: 8px; } .custom-size input { width: 80px; }
 .fx-tile.none { aspect-ratio: 16/9; align-self: start; background: var(--raised); color: var(--text); padding: 0; }
 .stickers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .stickers button { padding: 4px; } .stickers canvas { width: 100%; display: block; }

@@ -96,7 +96,7 @@
     render(force) {
       const { project: p, selected } = this.app;
       const c = selected && M.getClip(p, selected);
-      const key = c ? c.id + Object.keys(c.fx || {}) : 'project';
+      const key = c ? c.id + c.kind + Object.keys(c.fx || {}) : 'project';
       if (key !== this.key || force) {
         this.key = key;
         this.updaters = [];
@@ -109,6 +109,8 @@
 
     clip(c0) {
       const num = (k) => this.num(k);
+      const media = c0.mediaId && M.getMedia(this.app.project, c0.mediaId);
+      if (media && media.kind === 'video') this.picture();
       this.length(c0);
       if (c0.kind === 'text') this.text();
       if (c0.mediaId && c0.kind !== 'audio') this.effects(c0);
@@ -142,6 +144,19 @@
       if (c0.kind === 'sticker' && HC.stickers.SHAPES[c0.sticker.id]) {
         this.color(this.section('Sticker'), 'Colour', () => this.c.sticker.color, (v) => { this.c.sticker.color = v; });
       }
+    }
+
+    /** For videos: the picture and its sound, or only the sound. */
+    picture() {
+      const s = this.section('Show');
+      const row = el('div', 'segments two');
+      for (const [on, label] of [[true, 'Picture and sound'], [false, 'Sound only']]) {
+        const b = el('button', '', label);
+        b.onclick = () => { M.showPicture(this.app.project, this.c.id, on); this.app.change(this.c); };
+        this.updaters.push(() => b.setAttribute('aria-pressed', String((this.c.kind === 'video') === on)));
+        row.append(b);
+      }
+      s.append(row, el('p', 'hint after', 'You can also drag a video down to an Audio track to keep just its sound, and back up to see it again.'));
     }
 
     length(c0) {

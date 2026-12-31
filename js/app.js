@@ -201,10 +201,11 @@
       const p = this.project;
       const m = M.getMedia(p, id);
       if (!m) return;
-      const type = M.trackType(m.kind);
       const dur = m.kind === 'image' ? prefs.photo : m.duration;
       let track, start;
       const target = at && p.tracks.find((t) => t.id === at.track);
+      const kind = m.kind === 'video' && target && target.type === 'audio' ? 'audio' : m.kind; // just its sound
+      const type = M.trackType(kind);
       if (target && target.type === type) {
         track = target.id;
         start = M.nearestFree(p, track, at.start, dur);
@@ -216,7 +217,7 @@
         start = at ? at.start : player.t;
         track = M.trackWithRoom(p, type, start, dur).id;
       }
-      const c = M.newClip(m.kind, { mediaId: id, track, start, dur });
+      const c = M.newClip(kind, { mediaId: id, track, start, dur });
       p.clips.push(c);
       this.selected = c.id;
       this.commit();
