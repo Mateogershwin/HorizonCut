@@ -239,10 +239,19 @@ test('clips change on the beat, and the music ends with them', () => {
   assert.deepEqual(near([short.start, short.dur, music.dur]), [3.1, 0.5, 3.6]); // the last beat it can reach
   M.syncToBeats(p, music, 4); // slower: the rest of the song is used again
   assert.deepEqual(near(pics.map((c) => c.start)), [0, 2.1, 4.1]);
+  // The middle of a transition is on the beat, not its start.
+  pics[1].trans = { type: 'fade', dur: 0.8 };
+  M.resync(p);
+  assert.deepEqual(near([pics[1].start, pics[1].trans.dur, pics[2].start]), [1.9, 0.4, 4.1]);
+  pics[1].trans = null;
+  M.resync(p);
+  assert.deepEqual(near([pics[1].start, pics[2].start]), [2.1, 4.1]);
+  pics[1].trans = { type: 'fade', dur: 0.8 };
   // Taking it off puts everything back, however many speeds were tried.
   const marks = p.media.find((m) => m.id === 'song').beats;
   M.removeBeats(p, 4);
   assert.deepEqual([...pics, short].map((c) => [c.start, c.dur]), [[0, 4], [4, 4], [8, 4], [12, 1]]);
+  assert.equal(pics[1].trans.dur, 0.8);
   assert.deepEqual([music.dur, music.fadeOut, M.hasBeats(p), p.beforeBeats], [60, 0, false, null]);
   // With a clip deleted in between, the rest close up. In older projects the lengths weren't kept.
   p.media.find((m) => m.id === 'song').beats = marks;

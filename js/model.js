@@ -401,26 +401,38 @@
   function syncToBeats(p, music, every) {
     if (music.synced && Math.abs(music.dur - music.synced.to) < 0.01) music.dur = music.synced.from; // done before: use the whole song again
     const was = p.beforeBeats = p.beforeBeats || { clips: [], music: {} };
-    for (const c of onTrack(p, mainTrack(p).id)) if (!was.clips.some((o) => o.id === c.id)) was.clips.push({ id: c.id, start: c.start, dur: c.dur });
+    for (const c of onTrack(p, mainTrack(p).id)) if (!was.clips.some((o) => o.id === c.id)) was.clips.push({ id: c.id, start: c.start, dur: c.dur, trans: c.trans && c.trans.dur });
     if (!was.music[music.id]) was.music[music.id] = { dur: music.dur, fadeOut: music.fadeOut };
     const times = beatTimes(p, music), grid = times.filter((_, i) => i % every === 0);
+    const list = onTrack(p, mainTrack(p).id), gap = grid.length > 1 ? grid[1] - grid[0] : 1;
     let at = 0;
-    for (const c of onTrack(p, mainTrack(p).id)) {
-      const room = c.kind === 'video' ? (getMedia(p, c.mediaId).duration - c.in) / c.speed : Infinity;
+    list.forEach((c, i) => {
+      // A transition into the next clip is kept short and starts early, so its middle is on the beat.
+      const into = list[i + 1] && list[i + 1].trans;
+      if (into) into.dur = Math.max(0.1, Math.min(0.4, gap * 0.5, was.clips.find((o) => o.id === list[i + 1].id).trans || into.dur));
+      const early = into ? into.dur / 2 : 0;
+      const room = early + (c.kind === 'video' ? (getMedia(p, c.mediaId).duration - c.in) / c.speed : Infinity);
       const next = grid.find((t) => t > at + 0.25);
       if (next !== undefined) {
         // Not enough footage to reach that beat: change on the last one it does reach.
         const reach = next - at <= room + 0.05 ? next : times.filter((t) => t > at + 0.25 && t - at <= room).pop();
-        c.dur = Math.max(MIN_DUR, reach === undefined ? room : reach - at);
+        c.dur = Math.max(MIN_DUR, (reach === undefined ? room : reach - at) - early);
       } else if (c.dur > room) c.dur = room;
       c.start = at;
       at = clipEnd(c);
-    }
+    });
     if (clipEnd(music) > at + 0.01 && at > music.start + 1) {
       music.synced = { from: music.dur, to: at - music.start };
       music.dur = music.synced.to;
       music.fadeOut = Math.max(music.fadeOut, Math.min(1, music.dur / 4));
     } else delete music.synced;
+    Object.assign(was, { every, by: music.id, left: layout(p) });
+  }
+  const layout = (p) => onTrack(p, mainTrack(p).id).map((c) => c.id + c.start.toFixed(3) + c.dur.toFixed(3)).join();
+  /** After a transition is added or removed, lines it up with the beat again. Leaves clips someone has moved since. */
+  function resync(p) {
+    const was = p.beforeBeats, music = was && getClip(p, was.by);
+    if (music && was.left === layout(p)) syncToBeats(p, music, was.every);
   }
 
   const hasBeats = (p) => !!p.beforeBeats || p.clips.some((c) => c.kind === 'audio' && (c.synced || (getMedia(p, c.mediaId) || {}).beats));
@@ -431,6 +443,7 @@
     for (const c of main) {
       const o = was && was.clips.find((k) => k.id === c.id);
       if (o) c.dur = o.dur;
+      if (c.trans) c.trans.dur = (o && o.trans) || 0.8;
       else if (!was) c.dur = c.kind === 'video' ? (getMedia(p, c.mediaId).duration - c.in) / c.speed : c.kind === 'image' ? photo : c.dur;
     }
     // The same clips in the same order go back to their places. Otherwise they follow on from each other.
@@ -597,7 +610,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, setPicture, showPicture, hasKeys, keyAt, pose, posed, addKey, setPose, removeKey, beatTimes, syncToBeats, hasBeats, removeBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, setPicture, showPicture, hasKeys, keyAt, pose, posed, addKey, setPose, removeKey, beatTimes, syncToBeats, resync, hasBeats, removeBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

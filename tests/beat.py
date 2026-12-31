@@ -64,6 +64,16 @@ with sync_playwright() as pw:
     d.value.save_as(out / "beat.mp4")
     p.keyboard.press("Escape")
 
+    # With a transition on every join, the picture is half changed on the beat.
+    p.click("[data-tab=transitions]")
+    p.click("#panel-transitions [data-item=dissolve]")
+    p.click("text=Use on every join")
+    p.wait_for_timeout(300)
+    joins = p.evaluate("HC.model.cuts(HC.app.project).map((c) => [c.start + c.trans.dur / 2, c.trans.dur])")
+    assert len(joins) == 4 and all(on_beat(t) < 0.035 and d <= 0.4 for t, d in joins), joins
+    p.evaluate("HC.app.player.pause()")
+    p.wait_for_timeout(700)
+
     # Taking it off, even after closing the project, gives the photos their old lengths and the whole song.
     p.click("#go-home")
     p.wait_for_selector(".project-open")

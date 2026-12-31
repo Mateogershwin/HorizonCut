@@ -156,6 +156,7 @@
       all.onclick = () => {
         const t = p.c.trans;
         for (const c of M.cuts(app.project)) c.trans = t && { ...t };
+        M.resync(app.project);
         app.commit();
       };
       more.append(all);
@@ -167,6 +168,7 @@
           const c = p.c;
           if (!c) { app.toast('Put two clips side by side first.'); return; }
           c.trans = id === 'none' ? null : { type: id, dur: c.trans ? c.trans.dur : 0.8 };
+          M.resync(app.project);
           app.selected = c.id; // stay on this join while the preview plays
           app.commit();
           if (!c.trans) player.endPart();
