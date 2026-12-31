@@ -140,6 +140,17 @@
       player.playPart(c.start + from, Math.min(M.clipEnd(c), c.start + from + 3.5));
     },
 
+    /** Adds a keyframe to the selected clip at the playhead, or removes the one there. */
+    toggleKey() {
+      const c = this.selected && M.getClip(this.project, this.selected);
+      if (!c || c.kind === 'audio') return;
+      player.pause();
+      const local = Math.min(c.dur, Math.max(0, player.t - c.start)), at = M.keyAt(c, local);
+      if (at) M.removeKey(c, at);
+      else M.addKey(c, local);
+      this.change(c);
+    },
+
     /** The next click on the picture sets where a spreading effect starts. */
     pickPoint(id) {
       const c = this.selected && M.getClip(this.project, this.selected);
@@ -471,7 +482,7 @@
     if (f.hidden) return;
     const [W] = M.size(app.project);
     const k = $('view').clientWidth / W;
-    const b = HC.render.box(app.project, c);
+    const b = HC.render.box(app.project, M.posed(c, player.t));
     f.style.width = b.w * k + 'px';
     f.style.height = b.h * k + 'px';
     f.style.transform = `translate(${(b.cx - b.w / 2) * k}px, ${(b.cy - b.h / 2) * k}px) rotate(${b.rot}deg)`;
@@ -483,7 +494,7 @@
       if (t.type !== 'visual' || t.off) continue;
       for (const c of p.clips) {
         if (c.track !== t.id || !visibleNow(c)) continue;
-        const b = HC.render.box(p, c);
+        const b = HC.render.box(p, M.posed(c, player.t));
         const r = (-b.rot * Math.PI) / 180, dx = x - b.cx, dy = y - b.cy;
         const lx = dx * Math.cos(r) - dy * Math.sin(r), ly = dx * Math.sin(r) + dy * Math.cos(r);
         if (Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2) return c;
@@ -503,7 +514,7 @@
     stopPicking();
     const c = M.getClip(app.project, clip);
     if (!c || c.fx[id] === undefined) return;
-    const b = HC.render.box(app.project, c), r = (-b.rot * Math.PI) / 180, dx = x - b.cx, dy = y - b.cy;
+    const b = HC.render.box(app.project, M.posed(c, player.t)), r = (-b.rot * Math.PI) / 180, dx = x - b.cx, dy = y - b.cy;
     const share = (v) => Math.min(1, Math.max(0, v + 0.5));
     c.fxPoint[id] = { x: share((dx * Math.cos(r) - dy * Math.sin(r)) / b.w), y: share((dx * Math.sin(r) + dy * Math.cos(r)) / b.h) };
     app.commit();
@@ -528,8 +539,9 @@
     const c = resizing ? M.getClip(app.project, app.selected) : hit(x0, y0);
     app.select(c ? c.id : null);
     if (!c) return;
-    const o = { x: c.x, y: c.y, scale: c.scale };
-    const b = HC.render.box(app.project, c);
+    const local = Math.min(c.dur, Math.max(0, player.t - c.start));
+    const o = M.pose(c, local);
+    const b = HC.render.box(app.project, { ...c, ...o });
     const d0 = Math.hypot(x0 - b.cx, y0 - b.cy);
     let moved = false;
     timeline.track((ev) => {
@@ -537,15 +549,15 @@
       if (!moved && Math.hypot(x - x0, y - y0) < W * 0.004) return;
       moved = true;
       if (resizing) {
-        c.scale = Math.min(10, Math.max(0.05, (o.scale * Math.hypot(x - b.cx, y - b.cy)) / d0));
+        M.setPose(c, local, { scale: Math.min(10, Math.max(0.05, (o.scale * Math.hypot(x - b.cx, y - b.cy)) / d0)) });
       } else {
-        c.x = o.x + (x - x0) / W;
-        c.y = o.y + (y - y0) / H;
+        const to = { x: o.x + (x - x0) / W, y: o.y + (y - y0) / H };
         const near = !ev.altKey && 0.012;
-        if (Math.abs(c.x) < near) c.x = 0;
-        if (Math.abs(c.y) < near) c.y = 0;
-        $('guide-v').hidden = c.x !== 0;
-        $('guide-h').hidden = c.y !== 0;
+        if (Math.abs(to.x) < near) to.x = 0;
+        if (Math.abs(to.y) < near) to.y = 0;
+        M.setPose(c, local, to);
+        $('guide-v').hidden = to.x !== 0;
+        $('guide-h').hidden = to.y !== 0;
       }
       app.live();
       inspector.render();
@@ -562,7 +574,13 @@
   let lastCut = null;
   player.onTick = (t) => {
     if (player.playing) HC.stopMusicPreview();
-    else if (lastCut !== t) { lastCut = t; if (!app.selected) renderPanels(); }
+    else if (lastCut !== t) { 
+      lastCut = t;
+      const c = app.selected && M.getClip(app.project, app.selected);
+      if (!c) renderPanels();
+      else if (M.hasKeys(c)) { inspector.render(); renderPanels(); } // the sliders show how it looks here
+      else inspector.render();
+    }
     showTime(t);
     timeline.movePlayhead(t, player.playing);
     if (document.body.classList.contains('playing') !== player.playing) {
@@ -669,6 +687,7 @@
     else if (mod || e.altKey) return;
     else if (key === ' ') { if (n.matches('button')) n.blur(); if (!$('play').disabled) run = actions.play; else return; }
     else if (key === 's') run = actions.split;
+    else if (key === 'k') run = () => app.toggleKey();
     else if (key === 'delete' || key === 'backspace') run = () => actions.delete(e.shiftKey);
     else if (n.type === 'range') return;
     else if (key === 'arrowleft') run = () => player.seek(player.t - (e.shiftKey ? 1 : 1 / 30));

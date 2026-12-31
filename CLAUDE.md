@@ -49,6 +49,7 @@ JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), 
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.
 New fields need a default in `newProject` or `newClip`; `upgrade()` then fills them in for old projects.
 `clip.fxAt[id] = {from, len}` limits an effect to part of a clip; go through `fxSpan`, `setFxSpan` and `fxOn` in `model.js`.
+`x`, `y`, `scale`, `rotation` and `opacity` can have keyframes (`clip.keys`, times from the clip's start). Read them with `pose` or `posed` and change them with `setPose`, never straight from the clip. Keyframes outside the clip after a cut or trim are kept, so the movement stays the same.
 A clip's `kind` can differ from its media's: an `audio` clip of a `video` file is that video's sound only. Switch with `showPicture` or `setPicture`.
 Dragging on the timeline goes through `moveWithLater`, `stretchStart` and `stretchEnd`; `prefs.follow` ("Move together") decides whether later clips on the track come along. Captions always move alone.
 Call `app.live()` while a control is dragged and `app.commit()` once when it is finished (that is one undo step).
@@ -62,11 +63,12 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 - `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
 - `python3 tests/beat.py [folder]`: beat sync, checked in an exported video
+- `python3 tests/keys.py [folder]`: keyframes, checked in an exported video
 - `python3 tests/move.py [folder]`: moving a project between web addresses with a file
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg
 
 ## Roadmap (not built)
-1. Keyframes
+1. Keyframes for effects, colour and volume
 2. Auto captions with a local speech model (its files must be hosted somewhere the app can load them from)
 3. Green screen, masks, blend modes, `.cube` colour files
 4. Quieter music under speech, loudness levelling, silence removal

@@ -205,7 +205,7 @@
         app.commit();
       };
       const reset = el('button', 'wide', 'Reset');
-      reset.onclick = () => { Object.assign(p.c, HC.render.LOOKS.None, { blur: 0, opacity: 1 }); app.change(p.c); };
+      reset.onclick = () => { Object.assign(p.c, HC.render.LOOKS.None, { blur: 0, opacity: 1 }); for (const k of p.c.keys) k.opacity = 1; app.change(p.c); };
       p.root.append(all, reset);
     });
 

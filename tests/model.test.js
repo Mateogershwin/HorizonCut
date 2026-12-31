@@ -252,3 +252,28 @@ test('the beat finder hears a steady drum, and nothing in noise', async () => {
   assert.ok(beats.length > 28 && beats.filter((b) => Math.abs((b - 0.25) / 0.6 - Math.round((b - 0.25) / 0.6)) < 0.06).length / beats.length > 0.95, beats.join());
   assert.equal((await find(Float32Array.from({ length: RATE * 20 }, rnd))).beats.length, 0);
 });
+
+test('keyframes move between their moments, through cuts, trims and speed', () => {
+  const { p, add } = setup();
+  const c = add(1, 8, { keyMove: 'steady' });
+  M.setPose(c, 3, { x: 0.1 }); // none yet: it just moves
+  assert.deepEqual([c.keys.length, c.x], [0, 0.1]);
+  M.addKey(c, 2);
+  M.setPose(c, 6, { x: 0.5, scale: 3 });
+  assert.equal(c.keys.length, 2);
+  const x = (clip, t) => +M.posed(clip, t).x.toFixed(3);
+  assert.deepEqual([x(c, 1), x(c, 3), x(c, 5), x(c, 7), x(c, 8)], [0.1, 0.1, 0.3, 0.5, 0.5]);
+  assert.equal(M.pose(c, 4).scale, 2);
+  M.setPose(c, 6.03, { x: 0.6 }); // close enough to be the same one
+  assert.deepEqual([c.keys.length, c.keys[1].x], [2, 0.6]);
+  M.setPose(c, 6, { x: 0.5 });
+  const right = M.split(p, c.id, 5);
+  assert.deepEqual([x(c, 4), x(c, 4.999), x(right, 5), x(right, 6)], [0.2, 0.3, 0.3, 0.4]);
+  M.stretchStart(p, right.id, 6, false);
+  assert.equal(x(right, 6), 0.4);
+  M.setSpeed(p, right.id, 2, false);
+  assert.equal(x(right, 6.25), 0.45);
+  M.removeKey(c, c.keys[0]);
+  M.removeKey(c, c.keys[0]);
+  assert.deepEqual([c.keys.length, c.x, c.scale], [0, 0.5, 3]);
+});

@@ -74,6 +74,8 @@
         fxPoint: {}, // effect id -> {x, y}: where a spreading effect starts, as shares of the picture
         fxAt: {}, // effect id -> {from, len} in seconds from the clip's start; missing means the whole clip
         crop: { l: 0, t: 0, r: 0, b: 0 }, // share cut from each side
+        keys: [], // keyframes: {t, x, y, scale, rotation, opacity}, t in seconds from the clip's start
+        keyMove: 'smooth', // or 'steady': how it gets from one keyframe to the next
       });
     }
     if (kind === 'text') {
@@ -128,6 +130,45 @@
     return list.find((t) => isFree(p, t.id, start, dur)) || addTrack(p, type);
   }
 
+  /* ---------- Keyframes ---------- */
+  const KEYED = ['x', 'y', 'scale', 'rotation', 'opacity'];
+  const NEAR = 0.05; // seconds within which the playhead counts as being on a keyframe
+  const hasKeys = (c) => !!(c.keys && c.keys.length);
+  const keyAt = (c, local) => (c.keys || []).filter((k) => Math.abs(k.t - local) < NEAR).sort((a, b) => Math.abs(a.t - local) - Math.abs(b.t - local))[0] || null;
+
+  /** Size, place, turn and opacity `local` seconds into the clip. */
+  function pose(c, local) {
+    const pick = (o) => Object.fromEntries(KEYED.map((k) => [k, o[k]]));
+    if (!hasKeys(c)) return pick(c);
+    const i = c.keys.findIndex((k) => k.t > local);
+    if (i === 0) return pick(c.keys[0]);
+    if (i < 0) return pick(c.keys[c.keys.length - 1]);
+    const a = c.keys[i - 1], b = c.keys[i];
+    let s = (local - a.t) / (b.t - a.t);
+    if (c.keyMove !== 'steady') s = s * s * (3 - 2 * s);
+    return Object.fromEntries(KEYED.map((k) => [k, a[k] + (b[k] - a[k]) * s]));
+  }
+  /** The clip as it looks at time `t` on the timeline. */
+  const posed = (c, t) => (hasKeys(c) ? { ...c, ...pose(c, t - c.start) } : c);
+
+  function addKey(c, local) {
+    const at = keyAt(c, local);
+    if (at) return at;
+    const k = { t: local, ...pose(c, local) };
+    c.keys.push(k);
+    c.keys.sort((a, b) => a.t - b.t);
+    return k;
+  }
+  /** Changes how the clip looks. With keyframes, that is the one at `local`, made if need be. */
+  function setPose(c, local, changes) {
+    Object.assign(hasKeys(c) ? addKey(c, local) : c, changes);
+  }
+  function removeKey(c, k) {
+    const left = pose(c, k.t);
+    c.keys = c.keys.filter((o) => o !== k);
+    if (!c.keys.length) Object.assign(c, left); // stay as it looked
+  }
+
   /** Turns a video clip into just its sound, or back. How it looked is kept for when the picture returns. */
   function setPicture(p, c, on) {
     const m = getMedia(p, c.mediaId);
@@ -167,6 +208,7 @@
     // Gold that is still spreading carries on across the cut instead of starting again.
     for (const k of ['midas', 'aimidas']) if (right.fx && right.fx[k] !== undefined && !right.fxAt[k]) right.fxAt[k] = { from: 0, len: 1e6 };
     if (right.fxAt) for (const k of Object.keys(right.fxAt)) right.fxAt[k].from -= c.dur;
+    for (const k of right.keys || []) k.t -= c.dur; // both halves keep them all, so the movement carries on across the cut
     p.clips.push(right);
     return right;
   }
@@ -182,6 +224,7 @@
     t = Math.min(Math.max(t, min), end - MIN_DUR);
     if (isTimed(c)) c.in = Math.max(0, c.in + (t - c.start) * c.speed);
     if (c.fxAt) for (const k of Object.keys(c.fxAt)) c.fxAt[k].from -= t - c.start; // effects stay over the same footage
+    for (const k of c.keys || []) k.t -= t - c.start;
     c.start = t;
     c.dur = end - t;
   }
@@ -251,6 +294,7 @@
     const oldEnd = clipEnd(c);
     c.dur += extra;
     for (const at of Object.values(c.fxAt || {})) at.from += extra;
+    for (const k of c.keys || []) k.t += extra;
     settle(p, c, oldEnd, true);
   }
 
@@ -263,6 +307,7 @@
       at.from *= c.speed / speed;
       at.len *= c.speed / speed;
     }
+    for (const k of c.keys || []) k.t *= c.speed / speed;
     c.speed = speed;
     settle(p, c, oldEnd, follow);
   }
@@ -523,7 +568,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, setPicture, showPicture, beatTimes, syncToBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, setPicture, showPicture, hasKeys, keyAt, pose, posed, addKey, setPose, removeKey, beatTimes, syncToBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

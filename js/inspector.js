@@ -16,7 +16,13 @@
       this.open = {};
     }
     get c() { return this.target(); }
-    num(k) { return [() => this.c[k], (v) => { this.c[k] = v; }]; }
+    num(k) {
+      if (!['x', 'y', 'scale', 'rotation', 'opacity'].includes(k)) return [() => this.c[k], (v) => { this.c[k] = v; }];
+      // These can have keyframes, so it depends on where the playhead is.
+      return [() => M.pose(this.c, this.local())[k], (v) => M.setPose(this.c, this.local(), { [k]: v })];
+    }
+    /** Seconds from the clip's start to the playhead. */
+    local() { return Math.min(this.c.dur, Math.max(0, this.app.player.t - this.c.start)); }
 
     section(title) {
       const s = el('details', 'group');
@@ -96,7 +102,7 @@
     render(force) {
       const { project: p, selected } = this.app;
       const c = selected && M.getClip(p, selected);
-      const key = c ? c.id + c.kind + Object.keys(c.fx || {}) : 'project';
+      const key = c ? c.id + c.kind + Object.keys(c.fx || {}) + M.hasKeys(c) : 'project';
       if (key !== this.key || force) {
         this.key = key;
         this.updaters = [];
@@ -116,6 +122,7 @@
       if (c0.mediaId && c0.kind !== 'audio') this.effects(c0);
 
       if (c0.kind !== 'audio') {
+        this.keyframes();
         const s = this.section('Position');
         this.slider(s, 'Size', 0.05, 4, 0.01, ...num('scale'), pct, 1);
         this.slider(s, 'Across', -1, 1, 0.005, ...num('x'), pct, 0);
@@ -157,6 +164,41 @@
         row.append(b);
       }
       s.append(row, el('p', 'hint after', 'You can also drag a video down to an Audio track to keep just its sound, and back up to see it again.'));
+    }
+
+    keyframes() {
+      const s = this.section('Keyframes');
+      const row = el('div', 'keys');
+      const back = el('button', '', '‹'), add = el('button', 'key-add'), next = el('button', '', '›');
+      back.setAttribute('aria-label', 'Go to the keyframe before');
+      next.setAttribute('aria-label', 'Go to the next keyframe');
+      const inside = () => this.c.keys.filter((k) => k.t >= 0 && k.t <= this.c.dur);
+      const beside = (way) => {
+        const list = inside().filter((k) => (k.t - this.local()) * way > 0.02);
+        return way > 0 ? list[0] : list[list.length - 1];
+      };
+      const go = (k) => { this.app.player.pause(); this.app.player.seek(Math.min(this.c.start + k.t, M.clipEnd(this.c) - 0.02)); };
+      back.onclick = () => go(beside(-1));
+      next.onclick = () => go(beside(1));
+      add.onclick = () => { this.open.Position = true; this.app.toggleKey(); };
+      row.append(back, add, next);
+      const say = el('p', 'hint after');
+      const more = el('div');
+      this.select(more, 'Movement', [['smooth', 'Smooth'], ['steady', 'Steady']], ...this.num('keyMove'));
+      const clear = el('button', 'wide', 'Remove all keyframes');
+      clear.onclick = () => { Object.assign(this.c, M.pose(this.c, this.local()), { keys: [] }); this.app.change(this.c); };
+      more.append(clear);
+      s.append(row, say, more);
+      this.updaters.push(() => {
+        const n = this.c.keys.length, on = !!M.keyAt(this.c, this.local());
+        add.textContent = on ? 'Remove this keyframe' : 'Add keyframe';
+        back.disabled = !beside(-1);
+        next.disabled = !beside(1);
+        more.hidden = !n;
+        say.textContent = !n ? 'Make it move: add a keyframe, go to another moment, then change the size or position.'
+          : n === 1 ? 'Now go to another moment and move or resize it on the picture. A second keyframe is added for you.'
+            : 'It moves between the diamonds on the timeline. Drag a diamond to change when.';
+      });
     }
 
     length(c0) {

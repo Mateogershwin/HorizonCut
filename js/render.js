@@ -157,6 +157,7 @@
 
   /** @param mod what a transition is doing to this clip, or null */
   function drawClip(ctx, p, clip, t, k, source, maskOf, mod, still) {
+    clip = M.posed(clip, t);
     const [W, H] = M.size(p);
     const src = clip.mediaId ? source(clip) : null;
     if (clip.mediaId && !src) return;

@@ -103,7 +103,8 @@
       const go = (ev) => {
         let t = this.timeAt(ev.clientX);
         if (!ev.altKey && this.app.prefs.snap) {
-          const s = M.snap(this.app.project, t, SNAP_PX / 2 / this.zoom);
+          const c = this.app.selected && M.getClip(this.app.project, this.app.selected);
+          const s = M.snap(this.app.project, t, SNAP_PX / 2 / this.zoom, null, c && M.hasKeys(c) ? c.keys.map((k) => c.start + k.t) : []);
           if (s !== null) t = s;
         }
         this.app.player.seek(t);
@@ -224,6 +225,27 @@
       }, () => { if (moved) app.commit(); });
     }
 
+    grabKey(e, clip, key) {
+      if (e.button !== 0 || (e.pointerType === 'touch' && this.app.selected !== clip.id)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const app = this.app, x0 = e.clientX, t0 = key.t;
+      app.player.pause();
+      app.select(clip.id);
+      const show = () => app.player.seek(Math.min(clip.start + key.t, M.clipEnd(clip) - 0.02));
+      show();
+      const i = clip.keys.indexOf(key), before = clip.keys[i - 1], after = clip.keys[i + 1];
+      const lo = Math.max(0, before ? before.t + 0.1 : 0), hi = Math.min(clip.dur, after ? after.t - 0.1 : clip.dur);
+      let moved = false;
+      this.track((ev) => {
+        if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+        moved = true;
+        key.t = Math.max(lo, Math.min(hi, t0 + (ev.clientX - x0) / this.zoom));
+        show();
+        this.render();
+      }, () => { if (moved) app.commit(); });
+    }
+
     showSnap(t) {
       this.dom.snap.hidden = t === null;
       if (t !== null) this.dom.snap.style.left = this.x(t) + 'px';
@@ -300,6 +322,15 @@
         n.append(h);
       }
       n.addEventListener('pointerdown', (e) => this.grab(e, c, 'move'));
+      // A diamond for each keyframe.
+      if (w > 30 && c.kind !== 'audio') for (const k of c.keys || []) {
+        if (k.t < 0 || k.t > c.dur) continue;
+        const d = el('b', 'key');
+        d.style.left = Math.max(8, Math.min(w - 8, k.t * this.zoom)) + 'px';
+        d.title = 'Keyframe. Drag to change when it happens.';
+        d.addEventListener('pointerdown', (e) => this.grabKey(e, c, k));
+        n.append(d);
+      }
       // One bar for each effect: drag its ends to make it shorter or longer, or drag it along.
       if (media && c.kind !== 'audio' && w > 60) HC.fx.active(c).slice(0, 3).forEach(([fx], i) => {
         const [a, b] = M.fxSpan(c, fx.id);
