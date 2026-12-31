@@ -27,6 +27,13 @@ While paused, the selected clip is drawn without its in and out animations or tr
 ## Look
 Sky above, sea below: panels and preview are the sky, the timeline is the sea across the full width, and `#play` is the sun on the line between them. `<html data-theme>` is `day` or `night`; `.timeline` overrides the colour tokens and stays dark in both. Use the tokens at the top of `css/style.css`, never fixed colours. Gabarito for titles, Figtree for everything else, both in `fonts/`.
 
+## Phones
+- Safari has no canvas `filter`, so `js/filter.js` adds one. It must load first. `HC.madeFilters` is true where it is in use.
+- iPhones only play media elements a tap has touched: `player.js` reuses elements and unlocks spares on the first play. Use `playsInline`, and wait for `loadedmetadata` then seek, never `loadeddata`.
+- Under 760px wide, panels are sheets: `app.sheet('tools' | 'clip' | null)` sets `body[data-sheet]`.
+- Touch: a tap selects, a swipe scrolls, and only the selected clip can be dragged.
+- A new script or stylesheet must be added to `SHELL` in `sw.js`, or it won't work offline.
+
 ## Project format
 JSON: `media[]`, `tracks[]` (first is in front; the last visual track is Main), `clips[]`.
 Times are seconds. Position is a share of the frame, from its centre. Crop is a share cut from each side.
@@ -38,6 +45,7 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 
 ## Tests
 - `npm test`: timeline logic
+- `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg
 

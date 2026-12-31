@@ -69,7 +69,8 @@
       if (this.build) { const b = this.build; this.build = null; b(this); } // first time it is opened
       const has = !!this.c;
       this.hint.hidden = has;
-      this.root.hidden = !has;
+      this.root.hidden = !has && !this.idle;
+      if (!has && this.idle) this.idle();
       if (has) for (const u of this.updaters) u();
     }
   }
@@ -77,7 +78,8 @@
   HC.buildPanels = (app) => {
     const player = app.player;
     const visual = () => app.target((c) => c.kind !== 'audio');
-    const clipHint = 'Click a clip on the timeline first.';
+    const clipHint = 'Add a video, photo or text first, then pick an animation for it.';
+    const nothingYet = () => app.toast('Add a clip first: open Media and press + on a file.');
 
     /* ---------- Animation ---------- */
     const animation = new Panel(app, 'animation', visual, clipHint, (p) => {
@@ -99,6 +101,7 @@
       const libs = {};
       const pick = (k) => (id) => {
         const c = p.c;
+        if (!c) { nothingYet(); return; }
         app.selected = c.id;
         c[k] = id;
         app.commit();
@@ -115,10 +118,16 @@
         animOut: () => new Library(holders.animOut, HC.motion.ANIMS, { paint: HC.motion.paint.out, pose: 1.1, pick: pick('animOut'), noun: 'animations' }),
         animLoop: () => new Library(holders.animLoop, HC.motion.LOOPS, { paint: HC.motion.paint.loop, pose: 0.4, pick: pick('animLoop'), noun: 'moves' }),
       };
-      p.updaters.push(() => {
+      const choose = () => {
         libs[mode] = libs[mode] || make[mode]();
         for (const k of Object.keys(holders)) holders[k].hidden = k !== mode;
         for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+        lengths.hidden = power.hidden = stops.hidden = true;
+        libs[mode].mark(null);
+      };
+      p.idle = choose; // the list shows even before there is a clip
+      p.updaters.push(() => {
+        choose();
         lengths.hidden = mode === 'animLoop';
         power.hidden = mode !== 'animLoop';
         const move = HC.motion.loops[p.c.animLoop];
@@ -156,6 +165,7 @@
         paint: HC.motion.paint.trans, pose: 1.05, noun: 'transitions',
         pick(id) {
           const c = p.c;
+          if (!c) { app.toast('Put two clips side by side first.'); return; }
           c.trans = id === 'none' ? null : { type: id, dur: c.trans ? c.trans.dur : 0.8 };
           app.selected = c.id; // stay on this join while the preview plays
           app.commit();
@@ -163,7 +173,8 @@
           else player.playPart(Math.max(0, c.start - 0.5), c.start + c.trans.dur + 0.4);
         },
       });
-      p.updaters.push(() => lib.mark(p.c.trans && p.c.trans.type));
+      p.updaters.push(() => { where.hidden = false; lib.mark(p.c.trans && p.c.trans.type); });
+      p.idle = () => { where.hidden = more.hidden = true; lib.mark(null); };
     });
 
     /* ---------- Adjust ---------- */

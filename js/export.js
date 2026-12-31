@@ -114,6 +114,7 @@
     const els = new Map();
     const release = (id) => { const el = els.get(id); els.delete(id); el.removeAttribute('src'); el.load(); };
 
+    HC.exporting = true;
     try {
       if (audio) {
         ae = new AudioEncoder({ output: (c, meta) => muxer.addAudioChunk(c, meta), error: fail });
@@ -159,9 +160,10 @@
             el = document.createElement('video');
             el.muted = true;
             el.preload = 'auto';
+            el.playsInline = true;
             el.src = HC.media.store.get(c.mediaId).url;
             els.set(c.id, el);
-            await HC.media.once(el, 'loadeddata');
+            await HC.media.once(el, 'loadedmetadata');
           }
           // Aim just inside the frame so rounding never lands on the one before.
           const last = M.getMedia(p, c.mediaId).duration - 0.01;
@@ -189,6 +191,7 @@
       muxer.finalize();
       return { blob: new Blob([target.buffer], { type: 'video/mp4' }), codec: video.mux, audioCodec: audio && audio.mux, warning };
     } finally {
+      HC.exporting = false;
       for (const id of [...els.keys()]) release(id);
       if (ve.state !== 'closed') ve.close();
       if (ae && ae.state !== 'closed') ae.close();

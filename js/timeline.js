@@ -20,10 +20,31 @@
       this.zoom = 60; // px per second
       dom.ruler.addEventListener('pointerdown', (e) => this.scrub(e));
       dom.tracks.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || e.target.closest('.clip')) return;
+        this.touch = e.pointerType === 'touch';
+        if (e.button !== 0 || e.target.closest('.clip') || this.touch) return;
         app.select(null);
         if (e.pointerType === 'mouse') this.scrub(e);
       });
+      // With a finger, a swipe scrolls; a tap chooses a clip or moves the playhead.
+      dom.tracks.addEventListener('click', (e) => {
+        if (!this.touch || e.target.closest('.cut')) return;
+        const n = e.target.closest('.clip'), t = Math.max(0, this.timeAt(e.clientX));
+        const c = n && M.getClip(app.project, n.dataset.clip);
+        if (c && app.selected === c.id) return;
+        app.select(c ? c.id : null);
+        app.player.seek(c ? Math.min(Math.max(t, c.start), M.clipEnd(c) - 0.05) : t);
+      });
+      // Two fingers zoom.
+      let pinch = null;
+      dom.scroll.addEventListener('touchstart', (e) => {
+        pinch = e.touches.length === 2 ? { d: Math.abs(e.touches[0].clientX - e.touches[1].clientX) + 20, z: this.zoom } : null;
+      }, { passive: true });
+      dom.scroll.addEventListener('touchmove', (e) => {
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        const [a, b] = e.touches;
+        this.setZoom((pinch.z * (Math.abs(a.clientX - b.clientX) + 20)) / pinch.d, (a.clientX + b.clientX) / 2);
+      }, { passive: false });
       dom.scroll.addEventListener('scroll', () => {
         dom.heads.scrollTop = dom.scroll.scrollTop;
         this.drawRuler();
@@ -109,7 +130,7 @@
     }
 
     grab(e, clip, mode) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || (e.pointerType === 'touch' && this.app.selected !== clip.id)) return;
       e.preventDefault();
       e.stopPropagation();
       const app = this.app, p = app.project;
@@ -173,7 +194,7 @@
     }
 
     grabFx(e, clip, id, mode) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || (e.pointerType === 'touch' && this.app.selected !== clip.id)) return;
       e.preventDefault();
       e.stopPropagation();
       const app = this.app;

@@ -23,6 +23,10 @@
     const p = once(video, 'seeked');
     video.currentTime = t;
     await p;
+    // Safari says it has arrived a moment before the new picture is there to draw.
+    if (HC.madeFilters && video.requestVideoFrameCallback) {
+      await new Promise((ok) => { const late = setTimeout(ok, 90); video.requestVideoFrameCallback(() => { clearTimeout(late); ok(); }); });
+    }
   }
 
   /** Loads a photo. Very large ones are scaled down once here: browsers can fail to draw a
@@ -68,6 +72,8 @@
       } else {
         const el = document.createElement(kind);
         el.preload = 'auto';
+        el.muted = true;
+        el.playsInline = true; // iPhones load nothing without this
         el.src = url;
         await once(el, 'loadedmetadata');
         if (!isFinite(el.duration)) {
@@ -108,8 +114,9 @@
     const v = document.createElement('video');
     v.muted = true;
     v.preload = 'auto';
+    v.playsInline = true;
     v.src = s.url;
-    await once(v, 'loadeddata');
+    await once(v, 'loadedmetadata'); // iPhones wait for a seek before loading any picture
     const n = Math.max(1, Math.min(24, Math.ceil(m.duration)));
     s.thumbs = [];
     for (let i = 0; i < n; i++) {

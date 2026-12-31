@@ -20,6 +20,8 @@
       this.onError = () => {};
       this.audio = null;
       this.queued = false;
+      this.unlocked = false;
+      this.spare = { video: [], audio: [] };
     }
 
     /** Redraws on the next frame, however many times it is called. */
@@ -113,10 +115,12 @@
         this.audio = new AC();
       }
       this.audio.resume();
-      for (const e of this.els.values()) this.wire(e);
+      this.unlock();
+      for (const e of this.els.values()) { e.el.muted = false; this.wire(e); }
       if (this.t >= end - 0.03) this.t = 0;
       this.playing = true;
       this.anchor();
+      this.sync(); // straight away, while the tap still counts
       const loop = () => {
         if (!this.playing) return;
         this.t = this.t0 + (performance.now() - this.clock0) / 1000;
@@ -148,33 +152,68 @@
 
     toggle() { this.playing ? this.pause() : this.play(); }
 
+    /* Phones only let a media element play once a tap has touched it, and that sticks to the element.
+     * So elements are kept and reused, and a few spares are touched at the first press of play. */
+    make(kind) {
+      const el = document.createElement(kind);
+      el.preload = 'auto';
+      el.playsInline = true;
+      el.preservesPitch = el.webkitPreservesPitch = false; // matches the export
+      el.addEventListener('loadeddata', () => this.refresh());
+      el.addEventListener('seeked', () => { if (!this.playing) this.refresh(); });
+      return el;
+    }
+
+    unlock() {
+      if (this.unlocked) return;
+      this.unlocked = true;
+      if (navigator.audioSession) navigator.audioSession.type = 'playback'; // sound even with the silent switch on
+      for (const { el } of this.els.values()) { el.play().catch(() => {}); el.pause(); }
+      for (const [kind, n] of [['video', 4], ['audio', 3]]) {
+        for (let i = 0; i < n; i++) {
+          const el = this.make(kind);
+          el.load();
+          this.spare[kind].push(el);
+        }
+      }
+    }
+
+    start(el) {
+      const p = el.play();
+      if (p) p.catch((e) => {
+        // Not allowed to make sound without a tap: the picture matters more, so carry on muted.
+        if (e.name === 'NotAllowedError' && !el.muted) { el.muted = true; el.play().catch(() => {}); }
+      });
+    }
+
     wire(e) {
       if (e.gain || !this.audio) return;
-      e.gain = this.audio.createGain();
-      this.audio.createMediaElementSource(e.el).connect(e.gain).connect(this.audio.destination);
+      if (!e.el.gainNode) {
+        e.el.gainNode = this.audio.createGain();
+        this.audio.createMediaElementSource(e.el).connect(e.el.gainNode).connect(this.audio.destination);
+      }
+      e.gain = e.el.gainNode;
     }
 
     drop(id) {
-      const e = this.els.get(id);
+      const { el } = this.els.get(id);
       this.els.delete(id);
       this.masks.delete(id);
-      e.el.pause();
-      e.el.removeAttribute('src');
-      e.el.load();
-      if (e.gain) e.gain.disconnect();
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+      const spare = this.spare[el.localName];
+      if (spare.length < 6) spare.push(el);
+      else if (el.gainNode) el.gainNode.disconnect();
     }
 
     ensure(c) {
       let e = this.els.get(c.id);
       if (e) return e;
-      const el = document.createElement(c.kind);
-      el.preload = 'auto';
-      el.playsInline = true;
-      el.preservesPitch = false; // matches the export
+      const el = this.spare[c.kind].pop() || this.make(c.kind);
+      el.muted = false;
       el.src = HC.media.store.get(c.mediaId).url;
-      el.addEventListener('loadeddata', () => this.refresh());
-      el.addEventListener('seeked', () => { if (!this.playing) this.refresh(); });
-      e = { el, gain: null };
+      e = { el, gain: null, woken: false };
       this.els.set(c.id, e);
       this.wire(e);
       return e;
@@ -191,7 +230,8 @@
         const end = cutAt + (c.kind === 'video' ? M.tail(p, c) : 0); // still showing during a transition
         if (t < c.start - 2 || t > end + 0.25) continue;
         wanted.add(c.id);
-        const { el, gain } = this.ensure(c);
+        const e = this.ensure(c);
+        const { el, gain } = e;
         if (el.playbackRate !== c.speed) el.playbackRate = c.speed;
         const active = t >= c.start && t < end;
         const last = M.getMedia(p, c.mediaId).duration - 0.02;
@@ -200,12 +240,13 @@
           if (gain) gain.gain.value = t < cutAt ? M.gainAt(c, t) : 0;
           if (el.paused) {
             if (Math.abs(el.currentTime - src) > 0.05) el.currentTime = src;
-            el.play().catch(() => {});
+            this.start(el);
           } else if (!el.seeking && Math.abs(el.currentTime - src) > 0.2 * Math.max(1, c.speed)) {
             el.currentTime = src;
           }
         } else {
           if (!el.paused) el.pause();
+          if (!e.woken && el.readyState === 1 && !el.seeking && !el.currentTime) { e.woken = true; el.currentTime = src + 0.001; } // iPhones show nothing until asked
           // One seek at a time; 'seeked' refreshes again and picks up the latest position.
           if (!el.seeking && t <= end && !(el.ended && src >= last) && Math.abs(el.currentTime - src) > 0.005) el.currentTime = src;
         }

@@ -2,17 +2,18 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
 
-**Early beta (0.8).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.9).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
 1. On GitHub, choose **Code > Download ZIP** and unzip it.
 2. Open `index.html` in Chrome or Edge.
 
-There is nothing to install or build. To put it online, turn on GitHub Pages for the `main` branch (Settings > Pages).
+There is nothing to install or build. (On a website, an Install app button adds it to a phone's home screen. That needs https, so not from a folder.) To put it online, turn on GitHub Pages for the `main` branch (Settings > Pages).
 
 ## What it does
 
+- Works on phones, and installs as an app that opens without internet
 - Day and Night looks
 - Home screen with your projects, sizes for YouTube, X, TikTok and Instagram, and one-click effects
 - Import video, music and photos by button or drag and drop
@@ -46,7 +47,7 @@ There is nothing to install or build. To put it online, turn on GitHub Pages for
 - Changing speed also changes the pitch of the sound.
 - Export mixes all sound in memory, so very long projects (an hour or more) may fail.
 - Your browser has to be able to play a file to import it. Some HEVC and MKV files won't open.
-- Safari and Firefox are untested. Chrome on Linux may export Opus sound, which some players can't open.
+- On iPhone and iPad, videos are untested on a real device, and the heavier effects preview slowly. Firefox is untested. Chrome on Linux may export Opus sound, which some players can't open.
 - Not there yet: making pictures or video from a written prompt, automatic speech-to-text captions, keyframes, green screen, project files.
 
 ## For developers
@@ -58,6 +59,8 @@ Plain JavaScript with no build step.
 | `js/model.js` | Project data and timeline maths, no DOM |
 | `js/media.js` | Importing, thumbnails, waveforms, saving |
 | `js/render.js` | Draws one frame, for both preview and export |
+| `js/filter.js` | Picture filters for Safari, which has none |
+| `js/install.js`, `sw.js` | Installing as an app, working offline |
 | `js/fx.js` | Effects, one entry each |
 | `js/motion.js` | Animations and transitions |
 | `js/music.js`, `js/stickers.js` | Generated music and sounds; stickers |
@@ -69,6 +72,7 @@ Plain JavaScript with no build step.
 ```
 npm test                 # timeline logic
 python3 tests/e2e.py     # drives Chrome and checks an exported video (needs playwright and ffmpeg)
+python3 tests/phone.py   # the phone layout, taps, installing and offline
 python3 tests/library.py # every animation and transition, music, captions
 PERSON=me.jpg python3 tests/e2e.py   # also runs the AI effects on a photo
 ```

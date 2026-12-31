@@ -17,6 +17,7 @@
     dragMedia: null,
 
     select(id) {
+      if (!id && document.body.dataset.sheet === 'clip') this.sheet(null);
       if (picking && picking.clip !== id) stopPicking();
       this.selected = id;
       document.querySelectorAll('.clip').forEach((n) => n.classList.toggle('selected', n.dataset.clip === id));
@@ -72,6 +73,14 @@
       layoutStage();
     },
 
+    /** On a phone the panels slide up over the timeline: 'tools', 'clip', or null for neither. */
+    sheet(name) {
+      if (name) document.body.dataset.sheet = name;
+      else delete document.body.dataset.sheet;
+      const tab = document.querySelector('[role=tab][aria-selected=true]');
+      $('sheet-title').textContent = name === 'clip' ? 'Edit clip' : tab.textContent;
+    },
+
     openTab(name) {
       HC.stopMusicPreview();
       for (const t of document.querySelectorAll('[role=tab]')) {
@@ -81,12 +90,14 @@
       }
       $('library').scrollTop = 0;
       renderPanels();
+      this.sheet('tools');
     },
 
     refresh(rebuild) {
       if (this.selected && !M.getClip(this.project, this.selected)) this.selected = null;
+      if (!this.selected && document.body.dataset.sheet === 'clip') this.sheet(null);
       const [w, h] = M.size(this.project);
-      const k = 720 / Math.min(w, h);
+      const k = (HC.madeFilters ? 480 : 720) / Math.min(w, h); // a lighter preview where filters are done by hand; export is full size
       if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) {
         canvas.width = Math.round(w * k);
         canvas.height = Math.round(h * k);
@@ -106,12 +117,13 @@
     target(ok) {
       const p = this.project, t = player.shownTime();
       const sel = this.selected && M.getClip(p, this.selected);
-      if (sel) return ok(sel) ? sel : null;
+      if (sel && ok(sel)) return sel;
       for (const k of p.tracks) {
         const c = p.clips.find((o) => o.track === k.id && ok(o) && t >= o.start && t <= M.clipEnd(o));
         if (c) return c;
       }
-      return null;
+      const far = (c) => Math.min(Math.abs(c.start - t), Math.abs(M.clipEnd(c) - t));
+      return p.clips.filter(ok).sort((a, b) => far(a) - far(b))[0] || null;
     },
     fxTarget() { return this.target((c) => c.kind === 'video' || c.kind === 'image'); },
 
@@ -158,6 +170,8 @@
     importFiles: (files) => importFiles(files),
 
     openProject(p) {
+      this.sheet(null);
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to clear projects
       this.project = p;
       this.selected = null;
       history = new M.History(p);
@@ -207,6 +221,8 @@
       p.clips.push(c);
       this.selected = c.id;
       this.commit();
+      this.sheet(null);
+      if (matchMedia('(max-width: 760px)').matches) timeline.fit(); // small screens: keep every clip big enough to touch
     },
 
     /** Lays a tune under the whole video, quietly, with a fade at the end. */
@@ -241,6 +257,7 @@
       p.clips.push(c);
       this.selected = c.id;
       this.commit();
+      this.sheet('clip');
       const area = $('text-value');
       if (area && matchMedia('(pointer: fine)').matches) { area.focus(); area.select(); }
     },
@@ -421,7 +438,13 @@
   player.editing = () => app.selected;
   player.onError = (e) => toast('AI effect failed: ' + e.message);
 
-  for (const t of document.querySelectorAll('[role=tab]')) t.onclick = () => app.openTab(t.dataset.tab);
+  for (const t of document.querySelectorAll('[role=tab]')) t.onclick = () => {
+    const again = document.body.dataset.sheet === 'tools' && t.getAttribute('aria-selected') === 'true';
+    if (again) app.sheet(null);
+    else app.openTab(t.dataset.tab);
+  };
+  $('sheet-done').onclick = () => app.sheet(null);
+  $('edit-clip').onclick = () => app.sheet(document.body.dataset.sheet === 'clip' ? null : 'clip');
 
   /* ---------- Stage: move and resize on the picture ---------- */
   function layoutStage() {
@@ -562,7 +585,7 @@
     $('undo').disabled = !history.canUndo;
     $('redo').disabled = !history.canRedo;
     $('split').disabled = !splitTarget();
-    $('delete').disabled = $('duplicate').disabled = none;
+    $('delete').disabled = $('duplicate').disabled = $('edit-clip').disabled = none;
     $('play').disabled = $('export').disabled = !app.project.clips.length;
   }
 
@@ -666,6 +689,7 @@
     $('ex-form').hidden = true;
     $('ex-busy').hidden = false;
     $('ex-error').textContent = '';
+    const awake = navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => null); // no sleeping halfway
     try {
       const r = await HC.exporter.run(app.project, {
         height: +$('ex-size').value, fps: +$('ex-fps').value, quality: +$('ex-quality').value, signal: job.signal,
@@ -687,12 +711,22 @@
         (plain ? '' : 'Some players and phones may not open this format; Chrome or Edge on Windows or Mac gives the widest support. ') + r.warning;
       $('ex-busy').hidden = true;
       $('ex-done').hidden = false;
-      a.click();
+      // Phones: hand the video to the share sheet, where "Save Video" puts it in Photos.
+      const file = new File([r.blob], a.download, { type: 'video/mp4' });
+      const share = matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] });
+      $('ex-share').hidden = !share;
+      $('ex-share').onclick = () => navigator.share({ files: [file] }).catch(() => {});
+      $('ex-ready').textContent = share ? 'Your video is ready. Press Save or share to keep it.' : 'Your video is ready and should be in your downloads.';
+      a.hidden = !!(share && HC.apple);
+      a.textContent = share ? 'Download' : 'Download again';
+      a.classList.toggle('primary', !share);
+      if (!share) a.click();
     } catch (e) {
       $('ex-busy').hidden = true;
       $('ex-form').hidden = false;
       if (e.name !== 'AbortError') $('ex-error').textContent = 'Export stopped: ' + e.message;
     } finally {
+      if (awake) awake.then((l) => l && l.release());
       if (mine === job) job = null;
     }
   };

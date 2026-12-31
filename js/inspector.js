@@ -37,7 +37,7 @@
 
     slider(parent, label, min, max, step, get, set, fmt, reset, onCommit) {
       const i = el('input');
-      const top = typeof max === 'function' ? max : () => max; // some limits depend on the clip
+      const top = typeof max === 'function' ? () => (this.c ? max() : 10) : () => max; // some limits depend on the clip
       Object.assign(i, { type: 'range', min, max: top(), step });
       const out = el('output');
       const show = () => {
