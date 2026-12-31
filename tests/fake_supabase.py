@@ -29,6 +29,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 
 class Fake:
     def __init__(self):
+        self.open = True  # False is Supabase with "Confirm email" left on
         self.dir = tempfile.mkdtemp()
         os.chmod(self.dir, 0o777)
         self.bin = sorted(glob.glob("/usr/lib/postgresql/*/bin"))[-1]
@@ -118,6 +119,7 @@ class Fake:
                 return h.reply(206, f[0][a:b + 1], f[1], [("Content-Range", f"bytes {a}-{b}/{len(f[0])}"), ("Accept-Ranges", "bytes")])
             return h.reply(200, f[0], f[1], [("Accept-Ranges", "bytes")])
         if h.headers.get("apikey") != KEY: return h.reply(401, {"message": "No API key found in request"})
+        if path == "/auth/v1/settings": return h.reply(200, {"mailer_autoconfirm": self.open, "disable_signup": False})
         if path == "/auth/v1/signup":
             d = json.loads(body)
             if len(d["password"]) < 6: return h.reply(422, {"msg": "Password should be at least 6 characters", "error_code": "weak_password"})

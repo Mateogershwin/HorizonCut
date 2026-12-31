@@ -4,7 +4,7 @@ Open source, local-first video editor for beginners. Always spell it HorizonCut.
 
 ## Principles
 - Editing happens entirely on the user's computer. No telemetry or watermarks. The only thing ever uploaded is a clip or profile someone chooses to post.
-- Accounts are optional, and off unless `js/config.js` is filled in. With it empty the site must be a complete editor with no dead buttons (`data-cloud` marks what to hide).
+- Accounts are optional, and off unless `js/config.js` is filled in. With it empty the site must be a complete editor with no dead buttons (`data-cloud` marks what to hide). The values in it are HorizonCut's live project (London), so tests must swap `config.js` before joining or posting.
 - Simple first: common controls visible, the rest folded away. Plain words, no editing jargon.
 - `index.html` must keep working when opened straight from a folder. So: classic scripts, no build step, no `fetch` of local files.
 

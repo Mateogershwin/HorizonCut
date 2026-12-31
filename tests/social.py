@@ -29,8 +29,8 @@ try:
         def person(size=(1280, 860), cloud=True, **kw):
             c = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chrome", headless=True, viewport={"width": size[0], "height": size[1]},
                 service_workers="block", accept_downloads=True, args=["--autoplay-policy=no-user-gesture-required"], **kw)
-            if cloud:
-                c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{fake.url}',key:'{KEY}'}};"))
+            url, k = (fake.url, KEY) if cloud else ("", "")
+            c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{url}',key:'{k}'}};"))
             p = c.new_page()
             p.errors = []
             p.on("pageerror", lambda e: p.errors.append(str(e)))
@@ -48,6 +48,13 @@ try:
         c.close()
 
         c, ann = person()
+        # Until sign up is open, trying to join makes no account, so the username is not lost.
+        fake.open = False
+        said = ann.evaluate("HC.cloud.join('ann_films', 'long enough').then(() => '', (e) => e.message)")
+        assert "open yet" in said, said
+        assert fake.sql("select count(*) from auth.users")[0][0] == 0
+        fake.open = True
+
         # Touching the picture turns it gold there.
         ann.wait_for_timeout(300)
         gold = "(x => { const c = document.getElementById('demo'), d = c.getContext('2d').getImageData(c.width * x, c.height * .8, 1, 1).data; return d[0] > d[2] + 60; })"

@@ -68,8 +68,10 @@
     /** Resolves to the recovery code, which is shown once and stored only in scrambled form. */
     async join(username, password) {
       if (!(await call('name_free', { p_username: username }))) throw new Error('That username is taken.');
+      // With "Confirm email" on, an account would be made that nobody could open, and its username lost.
+      const set = await send('/auth/v1/settings', { method: 'GET' });
+      if (!set.mailer_autoconfirm || set.disable_signup) throw new Error('Joining isn\'t open yet. Please try again soon.');
       const s = await send('/auth/v1/signup', { body: { email: handle(username), password } });
-      if (!s.access_token) throw new Error('Sign up isn\'t finished being set up: "Confirm email" must be switched off in Supabase.');
       keep(s);
       return this.begin();
     },
