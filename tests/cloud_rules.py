@@ -1,6 +1,6 @@
 """Checks cloud/setup.sql on a real PostgreSQL: what works, and what people must not be able to do."""
 import psycopg2
-from fake_supabase import Fake
+from fake_supabase import Fake, ROOT
 
 f = Fake()
 try:
@@ -104,6 +104,11 @@ try:
     refused(ann, "select public.save_profile(%s, '', '')", "x" * 41)
     call(cat, "delete_account()")
     assert call(None, "profile('cat')") is None and call(None, "clip(%s)", c1) is None
+    # It must refuse to run over somebody else's app
+    f.sql("create table public.other_app (id int)")
+    try: f.db.cursor().execute((ROOT / 'cloud/setup.sql').read_text())
+    except psycopg2.Error as e: assert 'another app' in str(e), e
+    else: raise AssertionError('ran over another app')
     print("all good")
 finally:
     f.close()

@@ -5,6 +5,14 @@
 -- check who is asking. People sign up with a username and password. No email address is ever asked for.
 -- Behind the scenes Supabase wants something email-shaped, so the app makes "<username>@<this project>".
 
+-- Use a project of its own. This locks every table and function in "public", which would break another app sharing it.
+do $$ begin
+  if exists (select 1 from pg_tables where schemaname = 'public' and tablename not in ('profiles', 'clips', 'follows', 'blocks', 'reports'))
+    or (to_regclass('public.profiles') is not null and to_regclass('private.recovery') is null) then
+    raise exception 'This project already has another app in it. Make a new, empty Supabase project for HorizonCut.';
+  end if;
+end $$;
+
 create extension if not exists pgcrypto with schema extensions;
 create schema if not exists private; -- not reachable from the app
 

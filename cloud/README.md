@@ -2,7 +2,7 @@
 
 HorizonCut's editor needs nothing online. Accounts and posted clips do, and they are kept in [Supabase](https://supabase.com). Until you do this, the site is just the editor and those buttons stay hidden. It takes about ten minutes.
 
-1. **Make a project.** Sign up at supabase.com, press **New project**, and pick a region near you.
+1. **Make a project.** Sign up at supabase.com, press **New project**, and pick a region near you. It must be a new, empty project: sharing one with another app would break that app, so the setup refuses to.
 2. **Set up the database.** Open **SQL Editor**, paste in all of [`setup.sql`](setup.sql), and press **Run**. Running it again later is safe.
 3. **Allow sign up without email.** In **Authentication**, find the **Email** sign-in provider. Leave it on, but turn **Confirm email** off. HorizonCut never asks for an email address; it signs people in with a username and password.
 4. **Copy two values.** From the project's API settings, copy the **Project URL** and the **publishable** key. Never use the **secret** or **service_role** key: anyone could then do anything.
