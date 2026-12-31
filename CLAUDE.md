@@ -15,6 +15,7 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 - `js/fx.js`: effects as pure functions of (picture, amount, time). Randomness must come from `rnd(n)`, never `Math.random`. `touch: true` marks one that spreads from `clip.fxPoint[id]` (Midas touch).
 - `js/motion.js`: animations, whole-clip moves and transitions, as pure functions returning a "mod". Add one with `A(...)`, `L(...)` or `T(...)`; `tests/library.py` checks that each starts and ends cleanly. A transition may also return an array of mods for one clip (to cut it in pieces), `fx: [[id, amount]]` in a mod, `over: [colour, alpha]`, and `paint(ctx, W, H)`. Keep flashes to one a second or fewer.
 - `js/music.js`: tunes and sounds, synthesised. Never add recordings without a clear licence.
+- `js/beats.js`: finds beats (`HC.beats.find`), kept as `media.beats` and `media.bpm`; `syncToBeats` in `model.js` moves the cuts. It is signal maths, not a trained model, so don't call it AI.
 - `js/panels.js`: the sidebar panels. `Controls` in `inspector.js` holds the shared sliders and menus.
 - `js/ai.js`: person mask (MediaPipe, bundled in `vendor/person` as base64).
 - `js/player.js` preview, `js/export.js` MP4 export, `js/media.js` import and IndexedDB.
@@ -60,6 +61,7 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 - `python3 tests/social.py [folder]` and `tests/cloud_rules.py`: accounts, on a real PostgreSQL
 - `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
+- `python3 tests/beat.py [folder]`: beat sync, checked in an exported video
 - `python3 tests/move.py [folder]`: moving a project between web addresses with a file
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg
 

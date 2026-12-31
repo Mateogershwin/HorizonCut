@@ -3,7 +3,7 @@
 const CACHE = 'horizoncut';
 const SHELL = [
   './', 'css/style.css', 'icon.svg', 'manifest.webmanifest', 'fonts/gabarito.woff2', 'fonts/figtree.woff2', 'vendor/mp4-muxer.js',
-  ...['filter', 'model', 'media', 'render', 'ai', 'player', 'export', 'timeline', 'fx', 'motion', 'stickers', 'music',
+  ...['filter', 'model', 'media', 'render', 'ai', 'player', 'export', 'timeline', 'fx', 'motion', 'stickers', 'music', 'beats',
     'inspector', 'panels', 'crop', 'app', 'home', 'install', 'config', 'cloud', 'demo', 'social'].map((n) => `js/${n}.js`),
 ];
 // Several MB, so these are fetched quietly afterwards and don't hold up installing.

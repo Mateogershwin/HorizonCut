@@ -262,7 +262,69 @@
       const box = el('input', 'search');
       Object.assign(box, { type: 'search', placeholder: 'Search music and sounds' });
       box.setAttribute('aria-label', 'Search music and sounds');
-      root.append(own, songs, mine, el('p', 'hint after', 'The tunes below are made by HorizonCut, so you can use them in any video.'), box);
+      /* Beat sync: listens to the music, and changes photos and clips on its beats. */
+      const sync = el('section', 'beat');
+      const go = el('button', 'wide primary', 'Switch photos to the beat');
+      const speeds = el('div', 'segments four');
+      const said = el('p', 'hint after');
+      said.setAttribute('role', 'status');
+      const SAY = 'Finds the beat in your music and changes to the next photo or video in time with it.';
+      let every = 2, done = null; // the project it was last used on, so another speed applies straight away
+      for (const [n, name] of [[1, 'Fast'], [2, 'Medium'], [4, 'Slow'], [8, 'Very slow']]) {
+        const b = el('button', '', name);
+        b.dataset.every = n;
+        b.onclick = () => { every = n; HC.renderMusic(); if (done === app.project.id) run(); };
+        speeds.append(b);
+      }
+      const run = async () => {
+        const p = app.project;
+        stop();
+        player.pause();
+        player.prime(); // while the tap still counts
+        const off = new Set(p.tracks.filter((t) => t.off).map((t) => t.id));
+        const longest = (list) => list.sort((a, b) => b.dur - a.dur)[0];
+        const sel = app.selected && M.getClip(p, app.selected);
+        let music = sel && sel.kind === 'audio' ? sel : longest(p.clips.filter((c) => c.kind === 'audio' && !off.has(c.track)));
+        const song = !music && p.media.filter((m) => m.kind === 'audio').sort((a, b) => b.duration - a.duration)[0];
+        if (!music && !song) { app.toast('Add some music first: import a song, or press + on a tune below.'); return; }
+        const main = M.mainTrack(p).id;
+        const spare = p.media.filter((m) => m.kind !== 'audio' && !p.clips.some((c) => c.mediaId === m.id));
+        const have = M.onTrack(p, main).length;
+        if (have + (have < 2 ? spare.length : 0) < 2) { app.toast('Add at least two photos or videos first, so there is something to switch between.'); return; }
+        go.disabled = true;
+        go.textContent = 'Listening to the music…';
+        try {
+          const m = song || M.getMedia(p, music.mediaId);
+          const beats = await HC.media.findBeats(m);
+          if (app.project !== p) return;
+          if (beats.length < 4) { app.toast('There isn\'t a steady beat in that music. Try a song with drums.'); return; }
+          if (!music) {
+            music = M.newClip('audio', { mediaId: m.id, start: 0, dur: m.duration });
+            music.track = M.trackWithRoom(p, 'audio', 0, m.duration).id;
+            p.clips.push(music);
+          }
+          if (have < 2) {
+            for (const s of spare) p.clips.push(M.newClip(s.kind, { mediaId: s.id, track: main, start: M.duration({ clips: M.onTrack(p, main) }), dur: s.kind === 'image' ? app.prefs.photo : s.duration }));
+          }
+          M.syncToBeats(p, music, m.bpm > 150 ? every * 2 : every);
+          done = p.id;
+          app.selected = null;
+          app.commit();
+          app.timeline.fit();
+          player.seek(0);
+          player.play();
+        } catch (e) {
+          console.error(e);
+          app.toast('That music could not be read.');
+        } finally {
+          go.disabled = false;
+          go.textContent = 'Switch photos to the beat';
+        }
+      };
+      go.onclick = run;
+      sync.append(el('h3', '', 'Beat sync'), said, speeds, go);
+
+      root.append(sync, own, songs, mine, el('p', 'hint after', 'The tunes below are made by HorizonCut, so you can use them in any video.'), box);
 
       /** `url` gives something to play; `add` puts it on the timeline. */
       const tuneRow = (name, sub, url, add) => {
@@ -315,6 +377,9 @@
       let shown = '';
       HC.renderMusic = () => {
         if (root.hidden) return;
+        for (const b of speeds.children) b.setAttribute('aria-pressed', String(+b.dataset.every === every));
+        const heard = done === app.project.id && app.project.media.find((m) => m.bpm && app.project.clips.some((c) => c.kind === 'audio' && c.mediaId === m.id));
+        said.textContent = heard ? `The music has ${heard.bpm} beats a minute. Pick another speed to change how often it switches.` : SAY;
         const files = app.project.media.filter((m) => m.kind !== 'image' && !made.has(m.name));
         const key = app.project.id + files.map((m) => m.id + app.project.clips.some((c) => c.mediaId === m.id));
         if (key === shown) return; // keeps the play button as it is while other things change

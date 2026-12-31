@@ -224,3 +224,31 @@ test('a video can be just its sound, and gets its look back', () => {
   M.showPicture(p, song.id, true); // Main is busy, so it goes in front
   assert.deepEqual([song.kind, song.track, song.scale], ['video', 'v2', 1]);
 });
+
+test('clips change on the beat, and the music ends with them', () => {
+  const { p, add } = setup();
+  p.media.push({ id: 'song', name: 's', kind: 'audio', duration: 60, beats: Array.from({ length: 120 }, (_, i) => 0.1 + i / 2) });
+  p.media.push({ id: 'pic', name: 'p', kind: 'image', duration: 0, w: 1, h: 1 });
+  const pics = [0, 1, 2].map((i) => { const c = M.newClip('image', { mediaId: 'pic', track: 'v1', start: i * 4 }); p.clips.push(c); return c; });
+  const short = add(12, 1, { in: 9.2 }); // 0.8s of footage left
+  const music = M.newClip('audio', { mediaId: 'song', track: 'a1', start: 0, dur: 60 });
+  p.clips.push(music);
+  const near = (list) => list.map((v) => +v.toFixed(3));
+  M.syncToBeats(p, music, 2);
+  assert.deepEqual(near(pics.map((c) => c.start)), [0, 1.1, 2.1]);
+  assert.deepEqual(near([short.start, short.dur, music.dur]), [3.1, 0.5, 3.6]); // the last beat it can reach
+  M.syncToBeats(p, music, 4); // slower: the rest of the song is used again
+  assert.deepEqual(near(pics.map((c) => c.start)), [0, 2.1, 4.1]);
+});
+
+test('the beat finder hears a steady drum, and nothing in noise', async () => {
+  const { find, RATE } = require('../js/beats.js');
+  let s = 7;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
+  const x = Float32Array.from({ length: RATE * 20 }, () => rnd() * 0.02);
+  for (let t = 0.25; t < 19; t += 0.6) for (let i = 0; i < RATE * 0.15; i++) x[Math.floor(t * RATE) + i] += Math.sin(i * 0.035) * Math.exp(-i / 400);
+  const { bpm, beats } = await find(x);
+  assert.equal(bpm, 100);
+  assert.ok(beats.length > 28 && beats.filter((b) => Math.abs((b - 0.25) / 0.6 - Math.round((b - 0.25) / 0.6)) < 0.06).length / beats.length > 0.95, beats.join());
+  assert.equal((await find(Float32Array.from({ length: RATE * 20 }, rnd))).beats.length, 0);
+});

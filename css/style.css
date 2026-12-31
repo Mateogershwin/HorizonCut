@@ -316,6 +316,7 @@ summary { font-weight: 600; font-size: 15px; cursor: pointer; padding: 2px 0; } 
 .fx-tile.none { aspect-ratio: 16/9; align-self: start; background: var(--raised); color: var(--text); padding: 0; }
 .stickers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .stickers button { padding: 4px; } .stickers canvas { width: 100%; display: block; }
 .tracks-list { margin-top: 12px; }
+.beat { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); } .beat h3 { margin-top: 0; } .beat .segments { margin: 10px 0; }
 .tune { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
 .tune span { flex: 1; min-width: 0; } .tune strong, .tune small { display: block; } .tune strong { font-weight: 500; } .tune small { color: var(--muted); font-size: 12px; }
 .tune button { width: 32px; height: 32px; padding: 0; } .tune .listen { border-radius: 50%; } .tune .plus { font-size: 17px; }

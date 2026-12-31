@@ -343,6 +343,37 @@
     return best;
   }
 
+  /* ---------- Switching to the beat ---------- */
+  /** When the beats of a sound clip fall on the timeline. `media.beats` is in seconds into the file. */
+  function beatTimes(p, c) {
+    const m = c && c.mediaId && getMedia(p, c.mediaId);
+    if (!m || !m.beats) return [];
+    return m.beats.map((b) => c.start + (b - c.in) / c.speed).filter((t) => t >= c.start - EPS && t < clipEnd(c));
+  }
+
+  /** Makes the clips on the main track change on every `every`th beat of `music`, then ends the music with them. */
+  function syncToBeats(p, music, every) {
+    if (music.synced && Math.abs(music.dur - music.synced.to) < 0.01) music.dur = music.synced.from; // done before: use the whole song again
+    const times = beatTimes(p, music), grid = times.filter((_, i) => i % every === 0);
+    let at = 0;
+    for (const c of onTrack(p, mainTrack(p).id)) {
+      const room = c.kind === 'video' ? (getMedia(p, c.mediaId).duration - c.in) / c.speed : Infinity;
+      const next = grid.find((t) => t > at + 0.25);
+      if (next !== undefined) {
+        // Not enough footage to reach that beat: change on the last one it does reach.
+        const reach = next - at <= room + 0.05 ? next : times.filter((t) => t > at + 0.25 && t - at <= room).pop();
+        c.dur = Math.max(MIN_DUR, reach === undefined ? room : reach - at);
+      } else if (c.dur > room) c.dur = room;
+      c.start = at;
+      at = clipEnd(c);
+    }
+    if (clipEnd(music) > at + 0.01 && at > music.start + 1) {
+      music.synced = { from: music.dur, to: at - music.start };
+      music.dur = music.synced.to;
+      music.fadeOut = Math.max(music.fadeOut, Math.min(1, music.dur / 4));
+    } else delete music.synced;
+  }
+
   /** Fade lengths, shrunk if together they are longer than the clip. */
   function fades(c) {
     const total = c.fadeIn + c.fadeOut;
@@ -492,7 +523,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, setPicture, showPicture, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, setPicture, showPicture, beatTimes, syncToBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

@@ -153,6 +153,10 @@
         const dt = (ev.clientX - x0) / this.zoom;
         const tol = ev.altKey || !app.prefs.snap ? -1 : SNAP_PX / this.zoom;
         const head = [app.player.t];
+        for (const o of p.clips) {
+          const b = o.kind === 'audio' && o !== c ? M.beatTimes(p, o) : [];
+          if (b.length > 1 && (b[1] - b[0]) * this.zoom > 24) head.push(...b); // snap to the beat, unless they are all bunched up
+        }
         // Clips that are about to move along are no use as something to snap to.
         const fixed = follow ? { clips: p.clips.filter((o) => o.track !== c.track || o.start < c.start) } : p;
         let line = null;
@@ -351,6 +355,15 @@
           const h = Math.min(1, v * c.volume) * top;
           g.fillRect(x, base - h, 1, h);
         }
+      }
+      if (c.kind === 'audio' && media.beats) {
+        g.fillStyle = 'rgba(255,214,122,.95)';
+        const gap = media.beats.length > 1 ? ((media.beats[1] - media.beats[0]) / c.speed) * this.zoom : 99;
+        const each = Math.max(1, Math.ceil(8 / gap)); // no solid line of dots when zoomed out
+        media.beats.forEach((b, i) => {
+          const x = ((b - c.in) / c.speed) * this.zoom - from;
+          if (i % each === 0 && x >= 0 && x < cv.width) g.fillRect(x - 1, 20, 2, 7);
+        });
       }
       node.append(cv);
     }

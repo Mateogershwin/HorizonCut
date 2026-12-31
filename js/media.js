@@ -231,6 +231,17 @@
     onChange();
   }
 
+  /** Finds the beats in a file once, and keeps them with the project. */
+  async function findBeats(m) {
+    if (m.beats) return m.beats;
+    const data = await store.get(m.id).file.arrayBuffer();
+    const buf = await new OfflineAudioContext(1, 1, HC.beats.RATE).decodeAudioData(data);
+    const { beats, bpm } = await HC.beats.find(buf.getChannelData(0));
+    m.beats = beats;
+    m.bpm = bpm;
+    return beats;
+  }
+
   /* ---------- Saving ---------- */
   let dbPromise = null;
   function db() {
@@ -353,5 +364,5 @@
     return p.name;
   }
 
-  HC.media = { busy: () => false, store, loadImage, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, packProject, unpackProject, unload, THUMB_H, PEAKS_PER_SEC };
+  HC.media = { busy: () => false, store, loadImage, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, packProject, unpackProject, findBeats, unload, THUMB_H, PEAKS_PER_SEC };
 })(globalThis.HC);
