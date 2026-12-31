@@ -55,6 +55,25 @@ try:
         assert fake.sql("select count(*) from auth.users")[0][0] == 0
         fake.open = True
 
+        # Projects open and start from any page: the address keeps a "#/..." after visiting Clips or a profile.
+        c2, p = person()
+        p.set_input_files("#quick-file", str(out / "pic2.png"))
+        p.wait_for_function("HC.app.project.clips.length === 1")
+        p.wait_for_function("document.getElementById('saved').textContent.startsWith('Saved')")
+        p.reload(); p.evaluate("HC.ready")
+        p.click("#home-nav >> text=Clips")
+        p.click("#home-nav >> text=Create")
+        assert p.evaluate("location.hash") == "#/"
+        p.click(".project-open")
+        p.wait_for_function("document.getElementById('home').hidden && HC.app.project.clips.length === 1")
+        p.goto("about:blank"); p.goto(site + "#/clips"); p.evaluate("HC.ready")
+        p.click("text=Start a video")
+        p.wait_for_function("location.hash === '#/' && !document.getElementById('home').hidden || document.getElementById('home').hidden")
+        p.set_input_files("#quick-file", str(out / "pic2.png"))
+        p.wait_for_function("document.getElementById('home').hidden && HC.app.project.clips.length === 1")
+        assert not p.errors, p.errors
+        c2.close()
+
         # Touching the picture turns it gold there.
         ann.wait_for_timeout(300)
         gold = "(x => { const c = document.getElementById('demo'), d = c.getContext('2d').getImageData(c.width * x, c.height * .8, 1, 1).data; return d[0] > d[2] + 60; })"

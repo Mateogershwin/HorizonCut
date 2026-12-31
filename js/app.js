@@ -170,7 +170,7 @@
     importFiles: (files) => importFiles(files),
 
     openProject(p) {
-      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+      if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
       this.sheet(null);
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to clear projects
       this.project = p;

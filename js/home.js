@@ -120,7 +120,7 @@
       if (r.thumb) { const i = new Image(); i.src = r.thumb; i.alt = ''; pic.append(i); }
       open.append(pic, el('strong', '', r.name), el('small', '', `${HC.time(r.duration)}, ${ago(r.updated)}`));
       open.onclick = async () => {
-        try { app.openProject(await HC.media.openProject(r.id)); } catch (_) { app.toast('That project could not be opened.'); }
+        try { app.openProject(await HC.media.openProject(r.id)); } catch (e) { console.error(e); app.toast('That project could not be opened.'); }
       };
       const x = el('button', 'project-delete', '×');
       x.setAttribute('aria-label', 'Delete ' + r.name);
