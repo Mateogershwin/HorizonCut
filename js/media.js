@@ -220,5 +220,5 @@
     return p;
   }
 
-  HC.media = { store, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, unload, THUMB_H, PEAKS_PER_SEC };
+  HC.media = { store, loadImage, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, unload, THUMB_H, PEAKS_PER_SEC };
 })(globalThis.HC);

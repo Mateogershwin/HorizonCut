@@ -170,6 +170,7 @@
     importFiles: (files) => importFiles(files),
 
     openProject(p) {
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       this.sheet(null);
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to clear projects
       this.project = p;
@@ -716,6 +717,8 @@
       const share = matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] });
       $('ex-share').hidden = !share;
       $('ex-share').onclick = () => navigator.share({ files: [file] }).catch(() => {});
+      $('ex-post').hidden = !HC.cloud.on;
+      $('ex-post').onclick = () => HC.social.post(r.blob);
       $('ex-ready').textContent = share ? 'Your video is ready. Press Save or share to keep it.' : 'Your video is ready and should be in your downloads.';
       a.hidden = !!(share && HC.apple);
       a.textContent = share ? 'Download' : 'Download again';

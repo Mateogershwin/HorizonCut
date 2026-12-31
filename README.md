@@ -1,8 +1,8 @@
 # HorizonCut
 
-A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer.
+A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer unless you choose to post a clip.
 
-**Early beta (0.9).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.10).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -15,6 +15,8 @@ There is nothing to install or build. (On a website, an Install app button adds 
 
 - Works on phones, and installs as an app that opens without internet
 - Day and Night looks
+- A home page new visitors can play with: touch the picture, or try it on your own photo
+- Optional profiles, posted clips and followers, with username and password only and no email. Off until you [set them up](cloud/README.md)
 - Home screen with your projects, sizes for YouTube, X, TikTok and Instagram, and one-click effects
 - Import video, music and photos by button or drag and drop
 - Timeline with as many video and audio tracks as you like, thumbnails and waveforms
@@ -60,6 +62,9 @@ Plain JavaScript with no build step.
 | `js/media.js` | Importing, thumbnails, waveforms, saving |
 | `js/render.js` | Draws one frame, for both preview and export |
 | `js/filter.js` | Picture filters for Safari, which has none |
+| `js/config.js`, `js/cloud.js`, `js/social.js` | Accounts, clips and followers |
+| `cloud/setup.sql` | The accounts database |
+| `js/demo.js` | The picture to play with on the home page |
 | `js/install.js`, `sw.js` | Installing as an app, working offline |
 | `js/fx.js` | Effects, one entry each |
 | `js/motion.js` | Animations and transitions |
@@ -72,6 +77,8 @@ Plain JavaScript with no build step.
 ```
 npm test                 # timeline logic
 python3 tests/e2e.py     # drives Chrome and checks an exported video (needs playwright and ffmpeg)
+python3 tests/social.py  # two people joining, posting and following (needs PostgreSQL, psycopg2, PyJWT)
+python3 tests/cloud_rules.py # what people must not be able to do
 python3 tests/phone.py   # the phone layout, taps, installing and offline
 python3 tests/library.py # every animation and transition, music, captions
 PERSON=me.jpg python3 tests/e2e.py   # also runs the AI effects on a photo
@@ -79,4 +86,4 @@ PERSON=me.jpg python3 tests/e2e.py   # also runs the AI effects on a photo
 
 ## Licence
 
-MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT, the [Gabarito](https://github.com/naipefoundry/gabarito) and [Figtree](https://github.com/erikdkennedy/figtree) fonts (SIL Open Font License), and Google's [MediaPipe Selfie Segmentation](https://www.npmjs.com/package/@mediapipe/selfie_segmentation), Apache 2.0. HorizonCut is not connected to CapCut or ByteDance.
+MIT. Includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy, also MIT, the GitHub mark from [Octicons](https://github.com/primer/octicons) (MIT), the [Gabarito](https://github.com/naipefoundry/gabarito) and [Figtree](https://github.com/erikdkennedy/figtree) fonts (SIL Open Font License), and Google's [MediaPipe Selfie Segmentation](https://www.npmjs.com/package/@mediapipe/selfie_segmentation), Apache 2.0. HorizonCut is not connected to CapCut or ByteDance.

@@ -94,6 +94,15 @@
     return f.format(Math.round(min / 1440), 'day');
   };
 
+  // New visitors get something to play with first; people coming back go straight to making a video.
+  let returning = false, signedIn = false;
+  function greet(member) {
+    signedIn = member;
+    $('try').hidden = returning || member;
+    $('claim').hidden = returning || member || !HC.cloud.on;
+  }
+  HC.home = { greet, pick };
+
   let doomed = null;
   async function show() {
     document.body.classList.add('at-home');
@@ -101,6 +110,9 @@
     let rows = [];
     try { rows = await HC.media.listProjects(); } catch (_) { app.toast('This browser is blocking storage, so projects will not be saved.'); }
     $('projects-section').hidden = !rows.length;
+    returning = rows.length > 0;
+    greet(signedIn);
+    if (HC.social) HC.social.route();
     $('projects').replaceChildren(...rows.map((r) => {
       const card = el('div', 'project');
       const open = el('button', 'project-open');

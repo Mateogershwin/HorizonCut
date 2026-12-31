@@ -3,7 +3,8 @@
 Open source, local-first video editor for beginners. Always spell it HorizonCut.
 
 ## Principles
-- Everything runs on the user's computer. No uploads, telemetry, accounts or watermarks.
+- Editing happens entirely on the user's computer. No telemetry or watermarks. The only thing ever uploaded is a clip or profile someone chooses to post.
+- Accounts are optional, and off unless `js/config.js` is filled in. With it empty the site must be a complete editor with no dead buttons (`data-cloud` marks what to hide).
 - Simple first: common controls visible, the rest folded away. Plain words, no editing jargon.
 - `index.html` must keep working when opened straight from a folder. So: classic scripts, no build step, no `fetch` of local files.
 
@@ -23,6 +24,12 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 The picture must never go blank while editing: `player.js` falls back to the last good frame, then a thumbnail, and holds the final frame at the end. Photos are capped at 2560px on import because browsers can fail to draw huge pictures with filters.
 
 While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
+
+## Accounts, clips and followers
+- Supabase, reached with plain `fetch` in `js/cloud.js`. `js/social.js` is the interface; pages are `#/clips`, `#/@name`, `#/clip/<id>`.
+- No email, ever: username and password, plus a recovery code shown once.
+- Tables are locked. Every read and write is a function in `cloud/setup.sql` that checks `auth.uid()`. A new one needs a `grant execute` line and a test in `tests/cloud_rules.py`.
+- Text from people goes in with `textContent`, never `innerHTML`. Never invent users, counts or reviews.
 
 ## Look
 Sky above, sea below: panels and preview are the sky, the timeline is the sea across the full width, and `#play` is the sun on the line between them. `<html data-theme>` is `day` or `night`; `.timeline` overrides the colour tokens and stays dark in both. Use the tokens at the top of `css/style.css`, never fixed colours. Gabarito for titles, Figtree for everything else, both in `fonts/`.
@@ -45,6 +52,7 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 
 ## Tests
 - `npm test`: timeline logic
+- `python3 tests/social.py [folder]` and `tests/cloud_rules.py`: accounts, on a real PostgreSQL
 - `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg

@@ -632,11 +632,11 @@
 
   /* ---------- Sample picture for the effect tiles ---------- */
   let sample = null;
-  function samplePicture() {
-    if (sample) return sample;
+  function samplePicture(k = 1) {
+    if (k === 1 && sample) return sample;
     const W = 320, H = 180;
     const pic = make(), who = make();
-    for (const g of [pic, who]) { g.canvas.width = W; g.canvas.height = H; }
+    for (const g of [pic, who]) { g.canvas.width = W * k; g.canvas.height = H * k; g.scale(k, k); }
     const sky = pic.createLinearGradient(0, 0, 0, 112);
     ['#25406b', '#8a5b86', '#f08a5d', '#ffd08a'].forEach((c, i) => sky.addColorStop(i / 3, c));
     pic.fillStyle = sky;
@@ -669,7 +669,9 @@
     };
     figure(pic, '#f2c230', '#33221f');
     figure(who, '#fff', '#fff');
-    return (sample = { pic: pic.canvas, mask: who.canvas, W, H });
+    const made = { pic: pic.canvas, mask: who.canvas, W: W * k, H: H * k };
+    if (k === 1) sample = made;
+    return made;
   }
 
   /** Paints an effect's tile at time t. */
