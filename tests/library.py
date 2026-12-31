@@ -364,6 +364,7 @@ with sync_playwright() as pw:
     page.click("[data-tab=captions]")
     page.fill("#panel-captions textarea", "Hello and welcome. Today we are making a video with HorizonCut. It is easy!")
     page.click("text=Make captions")
+    page.wait_for_function("HC.model.captions(HC.app.project).length > 0")
     page.click("#panel-captions >> text=Box words")
     n = page.evaluate("HC.model.captions(HC.app.project).length")
     assert n >= 3, n

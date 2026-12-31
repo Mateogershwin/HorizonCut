@@ -363,10 +363,18 @@
       script.placeholder = 'Paste or type what is said in your video';
       script.setAttribute('aria-label', 'Script');
       const go = el('button', 'wide primary', 'Make captions');
-      go.onclick = () => {
+      go.onclick = async () => {
         const p = app.project, total = M.duration(p);
         if (!script.value.trim()) { app.toast('Type or paste your words first.'); return; }
         if (!total) { app.toast('Add a video or some sound first, so there is something to caption.'); return; }
+        // Waits for the sound to be read, so the words land where someone is talking.
+        go.disabled = true;
+        go.textContent = 'Listening…';
+        const files = new Set(p.clips.filter(M.isTimed).map((c) => c.mediaId));
+        await Promise.all([...files].map((id) => (HC.media.store.get(id) || {}).heard));
+        go.disabled = false;
+        go.textContent = 'Make captions';
+        if (app.project !== p) return;
         let spans = M.speech(p, (id) => (HC.media.store.get(id) || {}).peaks, HC.media.PEAKS_PER_SEC);
         if (!spans.length) spans = [[0, total]];
         const [w, h] = M.size(p);

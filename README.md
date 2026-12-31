@@ -2,7 +2,7 @@
 
 A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer unless you choose to post a clip.
 
-**Early beta (0.13).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.14).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -41,7 +41,7 @@ There is nothing to install or build. (On a website, an Install app button adds 
 - Colour looks, brightness, contrast, warmth and blur
 - 16:9, 9:16, 1:1, 4:5, 4:3, 21:9 and 3:1 projects, or your own size
 - MP4 export at 480p, 720p or 1080p, and 24, 30 or 60 fps
-- Saves your project in the browser as you work
+- Saves your project in the browser as you work, and to a file you can open in another browser or on another computer
 
 ## Known limits
 
@@ -51,7 +51,7 @@ There is nothing to install or build. (On a website, an Install app button adds 
 - Export mixes all sound in memory, so very long projects (an hour or more) may fail.
 - Your browser has to be able to play a file to import it. Some HEVC and MKV files won't open.
 - On iPhone and iPad, videos are untested on a real device, and the heavier effects preview slowly. Firefox is untested. Chrome on Linux may export Opus sound, which some players can't open.
-- Not there yet: making pictures or video from a written prompt, automatic speech-to-text captions, keyframes, green screen, project files.
+- Not there yet: making pictures or video from a written prompt, automatic speech-to-text captions, keyframes, green screen.
 
 ## For developers
 

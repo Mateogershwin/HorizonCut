@@ -101,7 +101,24 @@
     $('try').hidden = returning || member;
     $('claim').hidden = returning || member || !HC.cloud.on;
   }
-  HC.home = { greet, pick };
+  async function openFile(file) {
+    $('project-import').disabled = true;
+    try {
+      const name = await HC.media.unpackProject(file);
+      await show();
+      app.toast(`${name} is now in your projects.`);
+    } catch (e) {
+      console.error(e);
+      app.toast(e.name === 'QuotaExceededError' ? 'There isn\'t enough room in this browser for that project.' : e.message);
+    } finally { $('project-import').disabled = false; }
+  }
+  $('project-import').onclick = () => $('project-file').click();
+  $('project-file').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) openFile(f);
+  };
+  HC.home = { greet, pick, openFile };
 
   let doomed = null, opening = false;
   async function show() {
@@ -109,7 +126,7 @@
     $('home').hidden = false;
     let rows = [];
     try { rows = await HC.media.listProjects(); } catch (_) { app.toast('This browser is blocking storage, so projects will not be saved.'); }
-    $('projects-section').hidden = !rows.length;
+    $('projects-none').hidden = rows.length > 0;
     returning = rows.length > 0;
     greet(signedIn);
     if (HC.social) HC.social.route();
@@ -143,7 +160,21 @@
         $('delete-dialog').returnValue = '';
         $('delete-dialog').showModal();
       };
-      card.append(open, x);
+      const keep = el('button', 'project-save', 'Save to file');
+      keep.setAttribute('aria-label', `Save ${r.name} to a file`);
+      keep.onclick = async () => {
+        keep.disabled = true;
+        try {
+          const { blob, name, lost } = await HC.media.packProject(r.id);
+          const a = el('a'), url = URL.createObjectURL(blob);
+          a.href = url;
+          a.download = (name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Project') + '.horizoncut';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 600000); // big files take a while to save
+          app.toast(lost.length ? `Saved without ${lost.join(', ')}, which this browser couldn't read.` : 'Saved to your downloads, with its videos, photos and music inside.');
+        } catch (e) { console.error(e); app.toast('That project could not be saved to a file.'); } finally { keep.disabled = false; }
+      };
+      card.append(open, x, keep);
       return card;
     }));
   }

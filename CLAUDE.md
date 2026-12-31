@@ -23,7 +23,7 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 ## Preview rule
 The picture must never go blank while editing: `player.js` falls back to the last good frame, then a thumbnail, and holds the final frame at the end. Photos are capped at 2560px on import because browsers can fail to draw huge pictures with filters.
 
-Speed: while something moves (`player.moving`), `player.timed` measures each picture and, if slow, draws about 30 a second and then smaller. `player.full` is the full size, used whenever nothing moves. Never copy video frames while playing, and don't set the canvas size anywhere but `player.draw`.
+Speed: while something moves (`player.moving`), `player.timed` measures each picture and, if slow, draws about 30 a second and then smaller. `player.full` is the full size, used whenever nothing moves. `media.analyse` reads each video once, in turn, only while `media.busy()` is false, and keeps the result in the `horizoncut-extras` database; `await store.get(id).heard` for a waveform. Never copy video frames while playing, and don't set the canvas size anywhere but `player.draw`.
 
 While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
 
@@ -51,6 +51,8 @@ New fields need a default in `newProject` or `newClip`; `upgrade()` then fills t
 A clip's `kind` can differ from its media's: an `audio` clip of a `video` file is that video's sound only. Switch with `showPicture` or `setPicture`.
 Dragging on the timeline goes through `moveWithLater`, `stretchStart` and `stretchEnd`; `prefs.follow` ("Move together") decides whether later clips on the track come along. Captions always move alone.
 Call `app.live()` while a control is dragged and `app.commit()` once when it is finished (that is one undo step).
+Project files (`.horizoncut`) are written by `packProject` and read by `unpackProject` in `media.js`, which gives everything new ids.
+Projects belong to one web address: the site is published at more than one, so people move them with these files.
 The database name `horizon-cut` stays as it is, or saved projects are lost.
 
 ## Tests
@@ -58,10 +60,11 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 - `python3 tests/social.py [folder]` and `tests/cloud_rules.py`: accounts, on a real PostgreSQL
 - `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
+- `python3 tests/move.py [folder]`: moving a project between web addresses with a file
 - `python3 tests/e2e.py [folder]`: drives Chrome, exports, and checks the frames and sound with ffmpeg
 
 ## Roadmap (not built)
-1. Keyframes, project files (`project.json` with relative paths)
+1. Keyframes
 2. Auto captions with a local speech model (its files must be hosted somewhere the app can load them from)
 3. Green screen, masks, blend modes, `.cube` colour files
 4. Quieter music under speech, loudness levelling, silence removal

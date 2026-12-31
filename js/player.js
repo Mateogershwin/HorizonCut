@@ -34,6 +34,15 @@
       this.drawn = 0;
     }
 
+    /** The clip at the playhead has no picture yet. */
+    get loading() {
+      const p = this.project(), t = this.shownTime();
+      return p.clips.some((c) => {
+        const e = c.kind === 'video' && t >= c.start && t < M.clipEnd(c) && this.els.get(c.id);
+        return e && e.el.readyState < 2 && !e.el.error;
+      });
+    }
+
     get moving() { return this.playing || this.scrubbing || !!this.dragging; }
 
     /** Something is being dragged. Speed matters more than sharpness until it stops. */

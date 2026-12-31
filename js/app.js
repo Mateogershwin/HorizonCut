@@ -397,7 +397,11 @@
     document.body.classList.remove('dropping');
     if (!hasFiles(e)) return;
     e.preventDefault();
-    if (document.body.classList.contains('at-home')) app.openProject(M.newProject());
+    if (document.body.classList.contains('at-home')) {
+      const file = [...e.dataTransfer.files].find((f) => /\.horizoncut$/i.test(f.name));
+      if (file) { HC.home.openFile(file); return; }
+      app.openProject(M.newProject());
+    }
     importFiles([...e.dataTransfer.files]);
   });
   $('file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
@@ -436,6 +440,7 @@
   };
   HC.ai.onLoading = (on) => { $('ai-busy').hidden = !on; };
   player.editing = () => app.selected;
+  HC.media.busy = () => player.moving || player.loading || !!document.querySelector('#export-dialog[open]');
   player.onError = (e) => toast('AI effect failed: ' + e.message);
 
   for (const t of document.querySelectorAll('[role=tab]')) t.onclick = () => {
