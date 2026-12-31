@@ -239,6 +239,22 @@ test('clips change on the beat, and the music ends with them', () => {
   assert.deepEqual(near([short.start, short.dur, music.dur]), [3.1, 0.5, 3.6]); // the last beat it can reach
   M.syncToBeats(p, music, 4); // slower: the rest of the song is used again
   assert.deepEqual(near(pics.map((c) => c.start)), [0, 2.1, 4.1]);
+  // Taking it off puts everything back, however many speeds were tried.
+  const marks = p.media.find((m) => m.id === 'song').beats;
+  M.removeBeats(p, 4);
+  assert.deepEqual([...pics, short].map((c) => [c.start, c.dur]), [[0, 4], [4, 4], [8, 4], [12, 1]]);
+  assert.deepEqual([music.dur, music.fadeOut, M.hasBeats(p), p.beforeBeats], [60, 0, false, null]);
+  // With a clip deleted in between, the rest close up. In older projects the lengths weren't kept.
+  p.media.find((m) => m.id === 'song').beats = marks;
+  M.syncToBeats(p, music, 2);
+  M.remove(p, pics[1].id, true);
+  M.removeBeats(p, 4);
+  assert.deepEqual([pics[0], pics[2], short].map((c) => [c.start, c.dur]), [[0, 4], [4, 4], [8, 1]]);
+  p.media.find((m) => m.id === 'song').beats = marks;
+  M.syncToBeats(p, music, 2);
+  p.beforeBeats = null;
+  M.removeBeats(p, 4);
+  assert.deepEqual([pics[0].dur, pics[2].start, music.dur], [4, 4, 60]);
 });
 
 test('the beat finder hears a steady drum, and nothing in noise', async () => {

@@ -64,6 +64,16 @@ with sync_playwright() as pw:
     d.value.save_as(out / "beat.mp4")
     p.keyboard.press("Escape")
 
+    # Taking it off, even after closing the project, gives the photos their old lengths and the whole song.
+    p.click("#go-home")
+    p.wait_for_selector(".project-open")
+    p.click(".project-open")
+    p.wait_for_function("HC.app.project.clips.length === 6")
+    p.click("[data-tab=music]")
+    p.click("text=Remove beat sync")
+    assert cuts() == [0, 4, 8, 12, 16], cuts()
+    assert p.evaluate("HC.app.project.clips.find((c) => c.kind === 'audio').dur") > 23.9 and p.locator("text=Remove beat sync").is_hidden()
+
     # Something with no beat says so, and changes nothing.
     before = cuts()
     p.set_input_files("#music-file", str(out / "wind.mp3"))

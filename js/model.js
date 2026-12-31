@@ -40,6 +40,7 @@
         { id: 'a1', type: 'audio', name: 'Audio', off: false },
       ],
       clips: [],
+      beforeBeats: null, // lengths before beat sync, so it can be taken off: {clips: [{id, start, dur}], music: {id: {dur, fadeOut}}}
     };
   }
 
@@ -399,6 +400,9 @@
   /** Makes the clips on the main track change on every `every`th beat of `music`, then ends the music with them. */
   function syncToBeats(p, music, every) {
     if (music.synced && Math.abs(music.dur - music.synced.to) < 0.01) music.dur = music.synced.from; // done before: use the whole song again
+    const was = p.beforeBeats = p.beforeBeats || { clips: [], music: {} };
+    for (const c of onTrack(p, mainTrack(p).id)) if (!was.clips.some((o) => o.id === c.id)) was.clips.push({ id: c.id, start: c.start, dur: c.dur });
+    if (!was.music[music.id]) was.music[music.id] = { dur: music.dur, fadeOut: music.fadeOut };
     const times = beatTimes(p, music), grid = times.filter((_, i) => i % every === 0);
     let at = 0;
     for (const c of onTrack(p, mainTrack(p).id)) {
@@ -417,6 +421,31 @@
       music.dur = music.synced.to;
       music.fadeOut = Math.max(music.fadeOut, Math.min(1, music.dur / 4));
     } else delete music.synced;
+  }
+
+  const hasBeats = (p) => !!p.beforeBeats || p.clips.some((c) => c.kind === 'audio' && (c.synced || (getMedia(p, c.mediaId) || {}).beats));
+  /** Takes beat sync off: lengths go back to what they were and the beat marks go. `photo` is the length for
+   *  photos in a project synced before old lengths were kept. */
+  function removeBeats(p, photo) {
+    const was = p.beforeBeats, main = onTrack(p, mainTrack(p).id);
+    for (const c of main) {
+      const o = was && was.clips.find((k) => k.id === c.id);
+      if (o) c.dur = o.dur;
+      else if (!was) c.dur = c.kind === 'video' ? (getMedia(p, c.mediaId).duration - c.in) / c.speed : c.kind === 'image' ? photo : c.dur;
+    }
+    // The same clips in the same order go back to their places. Otherwise they follow on from each other.
+    const same = was && was.clips.length === main.length && was.clips.every((o, i) => o.id === main[i].id);
+    let at = 0;
+    main.forEach((c, i) => { c.start = same ? was.clips[i].start : at; at = clipEnd(c); });
+    for (const c of p.clips) {
+      if (c.kind !== 'audio') continue;
+      const o = was && was.music[c.id];
+      if (o) Object.assign(c, o);
+      else if (c.synced) { c.dur = c.synced.from; c.fadeOut = 0; }
+      delete c.synced;
+    }
+    for (const m of p.media) { delete m.beats; delete m.bpm; }
+    p.beforeBeats = null;
   }
 
   /** Fade lengths, shrunk if together they are longer than the clip. */
@@ -568,7 +597,7 @@
   HC.model = {
     MIN_DUR, RATIOS, uid, newProject, newClip, size, trackType, isTimed, clipEnd, getClip, getMedia,
     duration, onTrack, isFree, nearestFree, addTrack, trackWithRoom, split, trimStart, trimEnd,
-    setSpeed, setLength, setPicture, showPicture, hasKeys, keyAt, pose, posed, addKey, setPose, removeKey, beatTimes, syncToBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
+    setSpeed, setLength, setPicture, showPicture, hasKeys, keyAt, pose, posed, addKey, setPose, removeKey, beatTimes, syncToBeats, hasBeats, removeBeats, moveWithLater, stretchStart, stretchEnd, fxSpan, setFxSpan, fxOn, mainTrack, upgrade, before, after, transOf, tail, cuts,
     captions, captionTrack, setCaptions, parseSrt, toSrt, speech, fitScript, remove, duplicate, snap, fades, gainAt, sourceTime, History,
   };
   if (typeof module !== 'undefined') module.exports = HC.model;

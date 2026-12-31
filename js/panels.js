@@ -322,7 +322,18 @@
         }
       };
       go.onclick = run;
-      sync.append(el('h3', '', 'Beat sync'), said, speeds, go);
+      const undo = el('button', 'wide', 'Remove beat sync');
+      undo.onclick = () => {
+        stop();
+        player.pause();
+        M.removeBeats(app.project, app.prefs.photo);
+        done = null;
+        app.commit();
+        app.timeline.fit();
+        player.seek(0);
+        app.toast('Beat sync is off, and your clips are back to their old lengths.');
+      };
+      sync.append(el('h3', '', 'Beat sync'), said, speeds, go, undo);
 
       root.append(sync, own, songs, mine, el('p', 'hint after', 'The tunes below are made by HorizonCut, so you can use them in any video.'), box);
 
@@ -377,6 +388,7 @@
       let shown = '';
       HC.renderMusic = () => {
         if (root.hidden) return;
+        undo.hidden = !M.hasBeats(app.project);
         for (const b of speeds.children) b.setAttribute('aria-pressed', String(+b.dataset.every === every));
         const heard = done === app.project.id && app.project.media.find((m) => m.bpm && app.project.clips.some((c) => c.kind === 'audio' && c.mediaId === m.id));
         said.textContent = heard ? `The music has ${heard.bpm} beats a minute. Pick another speed to change how often it switches.` : SAY;
