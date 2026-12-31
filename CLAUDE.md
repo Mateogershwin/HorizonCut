@@ -29,6 +29,7 @@ Speed: while something moves (`player.moving`), `player.timed` measures each pic
 While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
 
 ## Accounts, clips and followers
+- Posted clips and cloud projects are switched off on the live site (`clips` and `projects` in `js/config.js`), because its free storage is small: projects are kept in the browser. Mark what each needs with `data-clips` or `data-projects`. Tests switch both on.
 - Supabase, reached with plain `fetch` in `js/cloud.js`. `js/social.js` is the interface; pages are `#/clips`, `#/@name`, `#/clip/<id>`.
 - No email, ever: username and password, plus a recovery code shown once.
 - Tables are locked. Every read and write is a function in `cloud/setup.sql` that checks `auth.uid()`. A new one needs a `grant execute` line and a test in `tests/cloud_rules.py`.

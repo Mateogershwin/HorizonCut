@@ -13,7 +13,7 @@
     if (l) mine()[id] = l; else delete mine()[id];
     try { localStorage.setItem(STORE, JSON.stringify(links)); } catch (_) { /* asked again next time */ }
   }
-  const on = () => cloud.on && cloud.signedIn;
+  const on = () => cloud.projects && cloud.signedIn;
   const linked = (id) => (on() && mine()[id]) || null;
 
   let known = []; // what is in the cloud, as last heard

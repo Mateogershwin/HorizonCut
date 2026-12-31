@@ -6,4 +6,6 @@ globalThis.HC = globalThis.HC || {};
 globalThis.HC.config = {
   url: 'https://jixkktppvibfuzfgylln.supabase.co',
   key: 'sb_publishable_KCOZQKhYIackNs9OUKheCg_JiA9ASVZ', // the "publishable" key
+  clips: false, // true lets people post videos for everyone to see (also run cloud/setup.sql again)
+  projects: false, // true adds "Save to cloud" to projects. Otherwise they are kept in the browser only
 };

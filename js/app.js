@@ -755,7 +755,7 @@
       const share = matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] });
       $('ex-share').hidden = !share;
       $('ex-share').onclick = () => navigator.share({ files: [file] }).catch(() => {});
-      $('ex-post').hidden = !HC.cloud.on;
+      $('ex-post').hidden = !HC.cloud.clips;
       $('ex-post').onclick = () => HC.social.post(r.blob);
       $('ex-ready').textContent = share ? 'Your video is ready. Press Save or share to keep it.' : 'Your video is ready and should be in your downloads.';
       a.hidden = !!(share && HC.apple);

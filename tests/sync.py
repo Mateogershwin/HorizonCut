@@ -30,7 +30,7 @@ try:
     with sync_playwright() as pw:
         def device(size=(1280, 860), **kw):
             c = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chrome", headless=True, viewport={"width": size[0], "height": size[1]}, service_workers="block", **kw)
-            c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{fake.url}',key:'{KEY}'}};"))
+            c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{fake.url}',key:'{KEY}',clips:true,projects:true}};"))
             p = c.new_page()
             p.set_default_timeout(20000)
             p.errors = []

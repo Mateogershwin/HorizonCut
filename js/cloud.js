@@ -2,7 +2,7 @@
  * and nothing is sent about what you edit: only what you choose to post. */
 (function (HC) {
   'use strict';
-  const { url, key } = HC.config;
+  const { url, key, clips, projects } = HC.config;
   const STORE = 'horizoncut-session';
   let session = null;
   try { session = JSON.parse(localStorage.getItem(STORE)); } catch (_) { /* signed out */ }
@@ -64,6 +64,8 @@
 
   HC.cloud = {
     on: !!(url && key),
+    clips: !!(url && key && clips),
+    projects: !!(url && key && projects),
     get signedIn() { return !!session; },
     get userId() { return session && session.id; },
     call,

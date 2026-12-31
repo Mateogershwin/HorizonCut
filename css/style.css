@@ -227,6 +227,7 @@ progress { width: 100%; accent-color: var(--act); }
 #claim h2 { font-size: 32px; margin-bottom: 8px; } #claim .hint { font-size: 17px; max-width: 58ch; } #claim label { font-weight: 600; display: block; margin: 18px 0 6px; } #claim #claim-say { margin-top: 8px; min-height: 25px; font-size: 15px; }
 .claim-row { display: flex; gap: 8px; } #claim-name { flex: 1; max-width: 280px; font-size: 18px !important; padding: 11px 14px !important; border: 1px solid var(--line) !important; } #claim-go { font: 600 17px/1.2 var(--display); }
 .claim-card { display: grid; justify-items: center; gap: 6px; padding: 24px 20px 20px; border: 2px solid var(--line); border-radius: 18px; } #claim-handle { font: 700 22px/1.2 var(--display); overflow-wrap: anywhere; } .claim-stats { color: var(--muted); }
+[data-clips][hidden], [data-projects][hidden] { display: none !important; }
 .claim-slot { width: 100%; aspect-ratio: 16/9; margin-top: 10px; display: grid; place-items: center; border: 2px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
 #try:not([hidden]) ~ .shapes-hero { background: none; color: var(--text); border-top: 1px solid var(--line); } #try:not([hidden]) ~ .shapes-hero::before { display: none; } #try:not([hidden]) ~ .shapes-hero .size canvas { border-color: var(--line); } #try:not([hidden]) ~ .shapes-hero .size:hover canvas { border-color: var(--sun); }
 /* Clips and profiles */

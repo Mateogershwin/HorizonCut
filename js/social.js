@@ -138,7 +138,7 @@
   function route() {
     const h = location.hash;
     let m;
-    if (!cloud.on) { show('create'); return; }
+    if (!cloud.on || (!cloud.clips && /^#\/clip/.test(h))) { show('create'); return; }
     if ((m = h.match(/^#\/clip\/([0-9a-f-]{36})$/))) {
       if ($('view-profile').hidden) { show('clips'); if (!$('clips-grid').children.length) loadClips('new'); }
       openClip(m[1]);
@@ -224,14 +224,15 @@
       stats.replaceChildren(
         button(count(p.followers, 'follower', 'followers'), 'stat', () => people(p, 'followers')),
         button(`${p.following.toLocaleString()} following`, 'stat', () => people(p, 'following')),
-        el('span', 'stat', count(p.clips, 'clip', 'clips')));
+        ...(cloud.clips ? [el('span', 'stat', count(p.clips, 'clip', 'clips'))] : []));
     };
     paint();
     words.append(stats);
     if (p.bio) words.append(el('p', 'bio', p.bio));
     const acts = el('div', 'acts');
     if (p.mine) {
-      acts.append(button('Post a clip', 'primary', () => $('post-file').click()), button('Edit profile', '', () => editProfile()), button('Log out', '', async () => {
+      if (cloud.clips) acts.append(button('Post a clip', 'primary', () => $('post-file').click()));
+      acts.append(button('Edit profile', '', () => editProfile()), button('Log out', '', async () => {
         await cloud.logout();
         me = null;
         paintAccount();
@@ -250,7 +251,7 @@
     }
     words.append(acts);
     head.replaceChildren(avatar(p, 104), words);
-    fill(grid, { p_kind: 'by', p_username: username }, () => el('p', 'hint', p.mine ? 'Nothing posted yet. Export a video, then press Post.' : 'Nothing posted yet.'), mine);
+    if (cloud.clips) fill(grid, { p_kind: 'by', p_username: username }, () => el('p', 'hint', p.mine ? 'Nothing posted yet. Export a video, then press Post.' : 'Nothing posted yet.'), mine);
   }
 
   async function people(p, kind) {
@@ -406,7 +407,7 @@
   };
   $('me-delete').onclick = (e) => {
     const b = e.target;
-    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = 'Delete my account, clips and cloud projects?'; return; }
+    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = 'Delete my account and everything in it?'; return; }
     busy(b, async () => {
       for (let list; (list = await cloud.call('feed', { p_kind: 'by', p_username: me.username })).length;) {
         for (const c of list) {
@@ -423,7 +424,7 @@
       paintAccount();
       HC.home.greet(false);
       location.hash = '#/';
-      app.toast('Your account and clips are gone.');
+      app.toast('Your account is gone. Projects in this browser are still here.');
     }, $('me-error'));
   };
 
@@ -517,6 +518,8 @@
 
   HC.social = { on: cloud.on, route, need, post: (blob) => need(() => post(blob)), get me() { return me; } };
   for (const n of document.querySelectorAll('[data-cloud]')) n.hidden = !cloud.on;
+  for (const n of document.querySelectorAll('[data-clips]')) n.hidden = !cloud.clips;
+  for (const n of document.querySelectorAll('[data-projects]')) n.hidden = !cloud.projects;
   if (cloud.on) tryName();
   paintAccount();
   route();

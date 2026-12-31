@@ -7,6 +7,7 @@ HorizonCut's editor needs nothing online. Accounts and posted clips do, and they
 3. **Allow sign up without email.** In **Authentication**, find the **Email** sign-in provider. Leave it on, but turn **Confirm email** off. HorizonCut never asks for an email address; it signs people in with a username and password.
 4. **Copy two values.** From the project's API settings, copy the **Project URL** and the **publishable** key. Never use the **secret** or **service_role** key: anyone could then do anything.
 5. **Paste them** into [`js/config.js`](../js/config.js) and push. Your site shows **Join free**, **Clips** and **Profile** once it has updated.
+   Set `clips` and `projects` to `true` there if you want people to post clips or keep projects in the cloud. Without clips, also run [`no-clips.sql`](no-clips.sql).
 6. **Make yourself staff.** Join on your own site, then run this in the SQL Editor with your username. A **Reports** button appears on your profile.
 
    ```sql

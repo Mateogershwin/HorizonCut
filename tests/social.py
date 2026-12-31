@@ -26,11 +26,11 @@ fake = Fake()
 
 try:
     with sync_playwright() as pw:
-        def person(size=(1280, 860), cloud=True, **kw):
+        def person(size=(1280, 860), cloud=True, extras='true', **kw):
             c = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chrome", headless=True, viewport={"width": size[0], "height": size[1]},
                 service_workers="block", accept_downloads=True, args=["--autoplay-policy=no-user-gesture-required"], **kw)
             url, k = (fake.url, KEY) if cloud else ("", "")
-            c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{url}',key:'{k}'}};"))
+            c.route("**/js/config.js", lambda r: r.fulfill(content_type="text/javascript", body=f"globalThis.HC=globalThis.HC||{{}};HC.config={{url:'{url}',key:'{k}',clips:{extras},projects:{extras}}};"))
             p = c.new_page()
             p.errors = []
             p.on("pageerror", lambda e: p.errors.append(str(e)))
@@ -45,6 +45,25 @@ try:
         p.wait_for_timeout(400)
         p.screenshot(path=out / "s0-off.png")
         assert not p.errors, p.errors
+        c.close()
+
+        # Accounts without clips or cloud projects, as on the live site: no trace of either.
+        c, p = person(extras='false')
+        p.evaluate("HC.cloud.join('zoe_films', 'long enough')")
+        for where in ("#/", "#/clips", "#/@zoe_films"):
+            p.goto("about:blank"); p.goto(site + where); p.evaluate("HC.ready")
+            p.wait_for_function("HC.social.me")
+            p.wait_for_timeout(400)
+            words = p.inner_text("body").lower()
+            for w in ("post a clip", "clips", "your first clip", "save to cloud"): assert w not in words, (where, w)
+        assert p.locator("#profile-head >> text=Edit profile").is_visible()
+        p.click("#nav-create")
+        p.set_input_files("#quick-file", str(out / "pic2.png"))
+        p.wait_for_function("document.getElementById('saved').textContent === 'Saved in this browser'")
+        assert p.locator("#to-cloud").is_hidden()
+        p.screenshot(path=out / "s00-no-clips.png")
+        assert not p.errors, p.errors
+        fake.sql("delete from auth.users")
         c.close()
 
         c, ann = person()
@@ -209,7 +228,7 @@ try:
         ann.click("#profile-head >> text=Edit profile")
         ann.click("#me-delete")
         ann.click("#me-delete")
-        ann.wait_for_selector("text=Your account and clips are gone", timeout=15000)
+        ann.wait_for_selector("text=Your account is gone", timeout=15000)
         assert not [k for k in fake.files if k.endswith(".mp4") or k.endswith(".jpg")], list(fake.files)
         assert fake.sql("select count(*) from public.profiles")[0][0] == 1
         assert not ann.errors, ann.errors

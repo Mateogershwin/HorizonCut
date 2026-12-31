@@ -207,7 +207,7 @@
       $('delete-dialog').showModal();
     };
     const acts = el('div', 'project-acts');
-    if (HC.cloud.on) {
+    if (HC.cloud.projects) {
       const state = said(r);
       const b = el('button', 'project-cloud' + (state ? ' on' : ''), state || 'Save to cloud');
       b.dataset.project = r.id;
