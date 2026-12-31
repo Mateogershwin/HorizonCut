@@ -185,6 +185,8 @@
       this.selected = null;
       history = new M.History(p);
       $('saved').textContent = '';
+      $('to-cloud').setAttribute('aria-pressed', String(!!HC.sync.linked(p.id)));
+      savedAt = 0;
       $('home').hidden = true;
       document.body.classList.remove('at-home');
       player.easy();
@@ -199,6 +201,7 @@
       player.pause();
       if (document.activeElement) document.activeElement.blur(); // finishes a half-typed name or text
       await saveNow();
+      HC.sync.flush();
       this.project = M.newProject();
       this.selected = null;
       player.t = 0;
@@ -301,12 +304,22 @@
     shot.getContext('2d').drawImage(canvas, 0, 0, shot.width, shot.height);
     return shot.toDataURL('image/jpeg', 0.7);
   }
+  /** Under the project's name: where it is saved. */
+  function saveSaid() {
+    if (saveTimer) return;
+    const at = HC.sync.linked(app.project.id) && HC.sync.status({ id: app.project.id, updated: savedAt });
+    $('saved').textContent = at || 'Saved in this browser';
+    $('to-cloud').setAttribute('aria-pressed', String(!!at));
+  }
+  let savedAt = 0;
+  app.saveSaid = saveSaid;
   let saveWarned = false;
   function saveFailed() {
     $('saved').textContent = 'Not saved';
     if (!saveWarned) toast('This browser could not save your work. Export before you close the page.');
     saveWarned = true;
   }
+  app.saveNow = () => { if (!saveTimer) saveTimer = 1; return saveNow(); };
   function save() {
     clearTimeout(saveTimer);
     $('saved').textContent = 'Saving…';
@@ -317,8 +330,10 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     try {
+      savedAt = Date.now();
       await HC.media.saveProject(app.project, thumbnail());
-      $('saved').textContent = 'Saved in this browser';
+      saveSaid();
+      HC.sync.changed(app.project.id);
     } catch (_) { saveFailed(); }
   }
 

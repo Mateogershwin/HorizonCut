@@ -18,6 +18,7 @@ Menus in Supabase move around now and then, so names may differ slightly.
 ## Before you open it to people
 
 - **Space.** Supabase's free plan keeps 1 GB of files, up to 50 MB each, and pauses a project after a week with no visitors. That is enough to try it with friends. Check [their prices](https://supabase.com/pricing) before inviting more.
+- **Projects in the cloud** use the same space. Each person gets 250 MB, and staff 700 MB, set in `private.cloud_limit` in `setup.sql`. Paused or deleted Supabase projects take the cloud copies with them, but every device keeps its own. Whoever runs the Supabase project could open people's files there, and the app says so before anyone uploads.
 - **The law.** Letting people post videos for others to see brings legal duties. In the UK that is the Online Safety Act, which covers small sites too. Start with [Ofcom's guide for small services](https://www.ofcom.org.uk/online-safety/illegal-and-harmful-content/helping-small-services-navigate-the-online-safety-act). This page isn't legal advice.
 - **Looking after it.** Someone has to read the reports. Three people reporting a clip hides it until staff press **Keep** or **Take down**. Taking down hides the clip; delete the file itself under **Storage** if it must be gone at once.
 - **Fake accounts.** With no email, making accounts is easy. If that becomes a problem, Supabase can add a CAPTCHA, which would need a small change to the join form.

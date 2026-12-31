@@ -279,7 +279,7 @@
       await tx('projects', 'readwrite', (o) => o.delete('current'));
     }
     const all = await tx('projects', 'readonly', (o) => o.getAll());
-    const keep = new Set(all.flatMap((r) => r.media));
+    const keep = new Set([...all.flatMap((r) => r.media), ...arriving]);
     for (const id of await tx('files', 'readonly', (o) => o.getAllKeys())) {
       if (!keep.has(id) && !store.has(id)) await tx('files', 'readwrite', (o) => o.delete(id));
     }
@@ -287,6 +287,24 @@
       for (const id of ids) if (!keep.has(id) && !store.has(id)) extra('readwrite', (o) => o.delete(id));
     }).catch(() => {});
     return all.sort((a, b) => b.updated - a.updated);
+  }
+  const row = (id) => tx('projects', 'readonly', (o) => o.get(id));
+  const file = (id) => tx('files', 'readonly', (o) => o.get(id)).catch(() => null);
+  const arriving = new Set(); // files whose project isn't stored yet, so they don't look unused
+  /** Stores a project from the cloud, files first. */
+  async function receive(r, files) {
+    for (const [id] of files) arriving.add(id);
+    try {
+      for (const [id, f] of files) await tx('files', 'readwrite', (o) => o.put(f, id));
+      await tx('projects', 'readwrite', (o) => o.put(r, r.id));
+    } finally { for (const [id] of files) arriving.delete(id); }
+  }
+  /** A second copy of a project, sharing its files. */
+  async function duplicate(id, name) {
+    const r = await row(id), p = JSON.parse(r.data);
+    p.id = HC.model.uid('p');
+    p.name = name;
+    await tx('projects', 'readwrite', (o) => o.put({ ...r, id: p.id, name, data: JSON.stringify(p) }, p.id));
   }
   const removeProject = (id) => tx('projects', 'readwrite', (o) => o.delete(id));
 
@@ -364,5 +382,5 @@
     return p.name;
   }
 
-  HC.media = { busy: () => false, store, loadImage, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, packProject, unpackProject, findBeats, unload, THUMB_H, PEAKS_PER_SEC };
+  HC.media = { busy: () => false, store, loadImage, importFile, analyse, seek, once, saveFile, saveProject, listProjects, removeProject, openProject, packProject, unpackProject, findBeats, row, file, receive, duplicate, unload, THUMB_H, PEAKS_PER_SEC };
 })(globalThis.HC);

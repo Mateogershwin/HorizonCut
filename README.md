@@ -1,8 +1,8 @@
 # HorizonCut
 
-A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer unless you choose to post a clip.
+A free, open source video editor that runs in your browser. No account, no watermark, no uploads: your files stay on your computer unless you choose to post a clip or save a project to the cloud.
 
-**Early beta (0.16).** The basics work, but expect rough edges, and keep your original files.
+**Early beta (0.17).** The basics work, but expect rough edges, and keep your original files.
 
 ## Try it
 
@@ -16,6 +16,7 @@ There is nothing to install or build. (On a website, an Install app button adds 
 - Works on phones, and installs as an app that opens without internet
 - Day and Night looks
 - A home page new visitors can play with: touch the picture, or try it on your own photo
+- Save a project to the cloud, if you want to, and open it on any device you log in on. Changes made on two devices at once are both kept
 - Optional profiles, posted clips and followers, with username and password only and no email. For your own copy, [set up your own](cloud/README.md)
 - Home screen with your projects, sizes for YouTube, X, TikTok and Instagram, and one-click effects
 - Use any video for just its sound: switch its picture off, or drag it to an Audio track
@@ -66,6 +67,7 @@ Plain JavaScript with no build step.
 | `js/render.js` | Draws one frame, for both preview and export |
 | `js/filter.js` | Picture filters for Safari, which has none |
 | `js/config.js`, `js/cloud.js`, `js/social.js` | Accounts, clips and followers |
+| `js/sync.js` | Projects kept in the cloud |
 | `cloud/setup.sql` | The accounts database |
 | `js/demo.js` | The picture to play with on the home page |
 | `js/install.js`, `sw.js` | Installing as an app, working offline |

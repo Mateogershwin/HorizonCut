@@ -27,7 +27,7 @@ try:
 
     # Nobody reaches the tables directly, signed in or not.
     for who in (None, ann):
-        for t in ("profiles", "clips", "follows", "blocks", "reports"):
+        for t in ("profiles", "clips", "follows", "blocks", "reports", "projects"):
             refused(who, f"select * from public.{t}")
         refused(who, "select * from private.recovery")
         refused(who, "select * from auth.users")
@@ -91,6 +91,35 @@ try:
     call(dan, "judge(%s, null, true)", b2)
     call(eve, "report(%s, null, 'bad')", b2)
     assert call(None, "clip(%s)", b2) and len(call(dan, "reports_open()")) == 1
+
+    # Projects: private to their owner, never overwritten by an older copy, and within the space allowed
+    def put(who, name, size=1000):
+        f.as_user(who, "insert into storage.objects (bucket_id, name) values ('projects', %s)", name)
+        f.sql("update storage.objects set metadata = jsonb_build_object('size', %s) where name = %s", size, name)
+    def save(who, id, version, files='[]', name="Trip"):
+        return call(who, "cloud_save(%s, %s, '{}', '', %s, 3, %s)", id, name, files, version)
+    one = lambda i, parts=1: '[{"id": "%s", "parts": %d}]' % (i, parts)
+    refused(None, "select public.cloud_projects()")
+    refused(ann, "insert into storage.objects (bucket_id, name) values ('projects', %s)", bob + "/m1/0")
+    refused(ann, "select public.cloud_save('ptrip1', 'Trip', '{}', '', %s, 3, 0)", one("m1"), text="uploading")
+    put(ann, ann + "/m1/0"); put(ann, ann + "/m1/1"); put(ann, ann + "/m2/0")
+    assert save(ann, "ptrip1", 0, one("m1", 2)) == 1 and save(ann, "ptrip1", 1, one("m1", 2)) == 2
+    refused(ann, "select public.cloud_save('ptrip1', 'Trip', '{}', '', '[]', 3, 1)", text="another device")
+    refused(ann, "select public.cloud_save('pgone1', 'Trip', '{}', '', '[]', 3, 4)", text="taken out")
+    refused(ann, "select public.cloud_save('../x', 'Trip', '{}', '', '[]', 3, 0)")
+    assert [x["version"] for x in call(ann, "cloud_projects()")] == [2] and call(bob, "cloud_projects()") == [] and call(bob, "cloud_project('ptrip1')") is None
+    assert f.as_user(bob, "select * from storage.objects where bucket_id = 'projects'") == [] and f.as_user(bob, "delete from storage.objects where bucket_id = 'projects'") == 0
+    assert save(bob, "ptrip1", 0) == 1 and call(ann, "cloud_project('ptrip1')")["version"] == 2  # the same id is a different project
+    save(ann, "ptrip2", 0, one("m1", 2))
+    assert call(ann, "cloud_remove('ptrip1')") == []  # the other project still uses its file
+    assert sorted(call(ann, "cloud_remove('ptrip2')")) == [ann + "/m1/0", ann + "/m1/1"]
+    assert call(ann, "cloud_spare(0)") == []  # too new: it may still be uploading
+    f.sql("update storage.objects set created_at = now() - interval '2 days'")
+    assert len(call(ann, "cloud_spare()")) == 3
+    assert call(ann, "cloud_space()") == {"used": 3000, "limit": 250 * 1048576}
+    put(ann, ann + "/m3/0", 250 * 1048576)
+    refused(ann, "insert into storage.objects (bucket_id, name) values ('projects', %s)", ann + "/m4/0")
+    put(bob, bob + "/m4/0")  # one person's full cloud doesn't stop another
 
     # Forgotten password
     assert call(None, "recover('ann', 'wrong-code-wrong-code-wrong', 'newpassword')") is False

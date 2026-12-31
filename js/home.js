@@ -120,46 +120,102 @@
   };
   HC.home = { greet, pick, openFile };
 
-  let doomed = null, opening = false;
+  let doomed = null, opening = false, rows = [];
   async function show() {
     document.body.classList.add('at-home');
     $('home').hidden = false;
-    let rows = [];
+    rows = [];
     try { rows = await HC.media.listProjects(); } catch (_) { app.toast('This browser is blocking storage, so projects will not be saved.'); }
-    $('projects-none').hidden = rows.length > 0;
-    returning = rows.length > 0;
-    greet(signedIn);
     if (HC.social) HC.social.route();
-    $('projects').replaceChildren(...rows.map((r) => {
-      const card = el('div', 'project');
-      const open = el('button', 'project-open');
-      const pic = el('span', 'project-pic');
-      if (r.thumb) { const i = new Image(); i.src = r.thumb; i.alt = ''; pic.append(i); }
-      open.append(pic, el('strong', '', r.name), el('small', '', `${HC.time(r.duration)}, ${ago(r.updated)}`));
-      open.onclick = async () => {
-        if (opening) return;
-        opening = true;
-        open.classList.add('busy');
-        try {
-          const lost = [];
-          app.openProject(await HC.media.openProject(r.id, lost));
-          if (lost.length) app.toast(`This browser couldn't read ${lost.join(', ')}, so this is a copy without it. Your original project is unchanged.`);
-        } catch (e) {
-          console.error(e);
-          app.toast(`That project could not be opened. Reload the page and try again. (${e && e.message || e})`);
-        } finally {
-          opening = false;
-          open.classList.remove('busy');
-        }
-      };
-      const x = el('button', 'project-delete', '×');
-      x.setAttribute('aria-label', 'Delete ' + r.name);
-      x.onclick = () => {
-        doomed = r.id;
-        $('delete-name').textContent = r.name;
-        $('delete-dialog').returnValue = '';
-        $('delete-dialog').showModal();
-      };
+    paint();
+    cloud();
+  }
+  /** Finds out what is in the cloud, then shows it with the rest. */
+  async function cloud() {
+    if (!document.body.classList.contains('at-home')) return;
+    if (!HC.cloud.signedIn) { paint(); return; }
+    if (!(await HC.sync.refresh())) return;
+    paint();
+    HC.sync.catchUp().catch(() => {});
+    HC.sync.tidy().catch(() => {});
+  }
+  HC.home.cloud = cloud;
+  HC.sync.onChange = (id) => {
+    if (id === app.project.id) app.saveSaid();
+    if (!document.body.classList.contains('at-home')) return;
+    const b = $('projects').querySelector(`[data-project="${id}"]`), now = HC.sync.status({ id, updated: 0 });
+    if (b && b.classList.contains('on') && / /.test(now || '') && /ing/.test(now)) b.textContent = now; // progress: don't rebuild what someone may be about to press
+    else again();
+  };
+  let queued = false;
+  function again() {
+    if (queued) return;
+    queued = true;
+    setTimeout(async () => {
+      queued = false;
+      if (!document.body.classList.contains('at-home')) return;
+      rows = await HC.media.listProjects().catch(() => rows);
+      paint();
+    }, 150);
+  }
+
+  function paint() {
+    const here = new Set(rows.map((r) => r.id));
+    const away = HC.sync.known.filter((k) => !here.has(k.id)).map((k) => ({ id: k.id, name: k.name, thumb: k.thumb, duration: k.seconds, updated: Date.parse(k.updated), away: true }));
+    const all = [...rows, ...away].sort((a, b) => b.updated - a.updated);
+    $('projects-none').hidden = all.length > 0;
+    returning = all.length > 0;
+    greet(signedIn);
+    $('projects').replaceChildren(...all.map(card));
+  }
+
+  const said = (r) => { const s = HC.sync.status(r); return r.away && /^Newer/.test(s) ? 'In your cloud' : s; };
+  function card(r) {
+    const card = el('div', 'project');
+    const open = el('button', 'project-open');
+    const pic = el('span', 'project-pic');
+    if (/^data:image\/jpeg;/.test(r.thumb || '')) { const i = new Image(); i.src = r.thumb; i.alt = ''; pic.append(i); }
+    open.append(pic, el('strong', '', r.name), el('small', '', `${HC.time(r.duration)}, ${ago(r.updated)}`));
+    open.onclick = async () => {
+      if (opening) return;
+      opening = true;
+      open.classList.add('busy');
+      try {
+        const lost = [];
+        await HC.sync.ready(r.id);
+        app.openProject(await HC.media.openProject(r.id, lost));
+        if (lost.length) app.toast(`This browser couldn't read ${lost.join(', ')}, so this is a copy without it. Your original project is unchanged.`);
+      } catch (e) {
+        console.error(e);
+        app.toast(`That project could not be opened. Reload the page and try again. (${e && e.message || e})`);
+      } finally {
+        opening = false;
+        open.classList.remove('busy');
+      }
+    };
+    const x = el('button', 'project-delete', '×');
+    x.setAttribute('aria-label', 'Delete ' + r.name);
+    x.onclick = () => {
+      doomed = r.id;
+      const inCloud = !!HC.sync.status(r);
+      $('delete-name').textContent = r.name;
+      $('delete-note').textContent = !inCloud ? 'will be gone for good. Your original files aren\'t touched.'
+        : r.away ? 'is only in your cloud. Deleting it means it\'s gone for good.' : 'is on this device and in your cloud.';
+      $('delete-here').hidden = !inCloud || r.away;
+      $('delete-yes').textContent = inCloud && !r.away ? 'Delete both' : 'Delete';
+      $('delete-dialog').returnValue = '';
+      $('delete-dialog').showModal();
+    };
+    const acts = el('div', 'project-acts');
+    if (HC.cloud.on) {
+      const state = said(r);
+      const b = el('button', 'project-cloud' + (state ? ' on' : ''), state || 'Save to cloud');
+      b.dataset.project = r.id;
+      b.setAttribute('aria-label', state ? `${r.name}: ${state}` : `Save ${r.name} to the cloud`);
+      b.onclick = () => (state ? inCloud(r) : toCloud(r.id));
+      acts.append(b);
+    }
+    if (!r.away) {
       const keep = el('button', 'project-save', 'Save to file');
       keep.setAttribute('aria-label', `Save ${r.name} to a file`);
       keep.onclick = async () => {
@@ -174,13 +230,64 @@
           app.toast(lost.length ? `Saved without ${lost.join(', ')}, which this browser couldn't read.` : 'Saved to your downloads, with its videos, photos and music inside.');
         } catch (e) { console.error(e); app.toast('That project could not be saved to a file.'); } finally { keep.disabled = false; }
       };
-      card.append(open, x, keep);
-      return card;
-    }));
+      acts.append(keep);
+    }
+    card.append(open, x, acts);
+    return card;
   }
+
+  /* ---------- Saving to the cloud ---------- */
+  function cloudBox(title, text, act, fn) {
+    $('cloud-title').textContent = title;
+    $('cloud-text').textContent = text;
+    $('cloud-error').textContent = '';
+    $('cloud-go').textContent = act;
+    $('cloud-go').disabled = false;
+    $('cloud-go').onclick = async () => {
+      $('cloud-go').disabled = true;
+      try { await fn(); $('cloud-dialog').close(); } catch (e) { $('cloud-error').textContent = e.message; $('cloud-go').disabled = false; }
+    };
+    if (!$('cloud-dialog').open) $('cloud-dialog').showModal();
+  }
+  function toCloud(id) {
+    HC.social.need(async () => {
+      try {
+        const [{ row, size }, room] = await Promise.all([HC.sync.measure(id), HC.cloud.call('cloud_space')]);
+        const left = Math.max(0, room.limit - room.used);
+        cloudBox('Save to your cloud?', `${row.name} and its videos, photos and music (${HC.sync.mb(size)}) will be uploaded, so you can open it anywhere you log in. After that, changes save there by themselves. `
+          + `Only your account can open it in HorizonCut, though the people who run HorizonCut's storage could technically reach the files. You have ${HC.sync.mb(left)} of space left.`, 'Upload', async () => {
+          if (size > left) throw new Error('There isn\'t enough space for this one. Take another project out of the cloud first, or use Save to file.');
+          HC.sync.push(id, true).then(() => app.toast(`${row.name} is in your cloud. Log in on another device to open it there.`), (e) => app.toast(e.message));
+        });
+      } catch (e) { app.toast(e.message); }
+    });
+  }
+  async function inCloud(r) {
+    let room = null;
+    try { room = await HC.cloud.call('cloud_space'); } catch (_) { /* no internet */ }
+    cloudBox(r.name, `${said(r) || 'In your cloud'}. ` + (room ? `Your cloud is using ${HC.sync.mb(room.used)} of ${HC.sync.mb(room.limit)}. ` : '')
+      + (r.away ? 'Open it once on this device before taking it out of the cloud, or it will be gone.' : 'Taking it out of the cloud frees that space. It stays on this device.'), 'Take out of the cloud', async () => {
+      await HC.sync.remove(r.id);
+      again();
+      if (r.id === app.project.id) app.saveSaid();
+    });
+    $('cloud-go').hidden = !!r.away;
+    $('cloud-dialog').addEventListener('close', () => { $('cloud-go').hidden = false; }, { once: true });
+  }
+  $('to-cloud').onclick = async () => {
+    const p = app.project;
+    await app.saveNow();
+    if (HC.sync.linked(p.id)) inCloud(await HC.media.row(p.id));
+    else toCloud(p.id);
+  };
+
   $('delete-dialog').onclose = async () => {
-    if ($('delete-dialog').returnValue !== 'yes') return;
-    await HC.media.removeProject(doomed);
+    const what = $('delete-dialog').returnValue, id = doomed;
+    if (what !== 'yes' && what !== 'here') return;
+    try {
+      if (what === 'yes' && HC.sync.status({ id, updated: 0 })) await HC.sync.remove(id);
+      await HC.media.removeProject(id);
+    } catch (e) { app.toast(e.message); }
     show();
   };
   $('go-home').onclick = async () => {

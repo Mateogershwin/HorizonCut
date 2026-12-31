@@ -3,7 +3,7 @@
 Open source, local-first video editor for beginners. Always spell it HorizonCut.
 
 ## Principles
-- Editing happens entirely on the user's computer. No telemetry or watermarks. The only thing ever uploaded is a clip or profile someone chooses to post.
+- Editing happens entirely on the user's computer. No telemetry or watermarks. The only things ever uploaded are a clip or profile someone chooses to post, and projects they choose to save to the cloud.
 - Accounts are optional, and off unless `js/config.js` is filled in. With it empty the site must be a complete editor with no dead buttons (`data-cloud` marks what to hide). The values in it are HorizonCut's live project (London), so tests must swap `config.js` before joining or posting.
 - Simple first: common controls visible, the rest folded away. Plain words, no editing jargon.
 - `index.html` must keep working when opened straight from a folder. So: classic scripts, no build step, no `fetch` of local files.
@@ -32,6 +32,8 @@ While paused, the selected clip is drawn without its in and out animations or tr
 - Supabase, reached with plain `fetch` in `js/cloud.js`. `js/social.js` is the interface; pages are `#/clips`, `#/@name`, `#/clip/<id>`.
 - No email, ever: username and password, plus a recovery code shown once.
 - Tables are locked. Every read and write is a function in `cloud/setup.sql` that checks `auth.uid()`. A new one needs a `grant execute` line and a test in `tests/cloud_rules.py`.
+- Projects in the cloud: `js/sync.js`. Off until someone presses Save to cloud on that project, then changes follow by themselves. The browser's copy is always the working one. A project has the same id on every device, media files never change and are uploaded once in 40 MB parts to the private `projects` bucket, and `cloud_save` refuses a save that isn't based on the newest version: then both versions are kept.
+- A database change needs `cloud/setup.sql` and the same change made on the live project.
 - Text from people goes in with `textContent`, never `innerHTML`. Never invent users, counts or reviews.
 
 ## Look
@@ -60,6 +62,7 @@ The database name `horizon-cut` stays as it is, or saved projects are lost.
 ## Tests
 - `npm test`: timeline logic
 - `python3 tests/social.py [folder]` and `tests/cloud_rules.py`: accounts, on a real PostgreSQL
+- `python3 tests/sync.py [folder]`: one person's projects on two devices
 - `python3 tests/phone.py [folder]`: phone layout, taps, home-made filters against the real ones, installing, offline
 - `python3 tests/library.py [folder]`: every animation and transition, the sidebar, music, captions
 - `python3 tests/beat.py [folder]`: beat sync, checked in an exported video

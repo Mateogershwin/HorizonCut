@@ -17,7 +17,7 @@ create table auth.sessions (id uuid primary key, user_id uuid references auth.us
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub' $$;
 """.replace("select nullif", "select (nullif").replace("->> 'sub' $$", "->> 'sub')::uuid $$") + """
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, unique (bucket_id, name));
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now(), metadata jsonb, unique (bucket_id, name));
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 grant usage on schema auth, storage, public, extensions to anon, authenticated;
@@ -140,10 +140,11 @@ class Fake:
             args = json.loads(body or b"{}")
             assert re.fullmatch(r"[a-z_]+", fn) and all(re.fullmatch(r"[a-z_]+", k) for k in args)
             try:
-                r = self.as_user(uid, f"select public.{fn}({', '.join(f'{k} => %s' for k in args)})", *args.values())
+                r = self.as_user(uid, f"select public.{fn}({', '.join(f'{k} => %s' for k in args)})", *(json.dumps(v) if isinstance(v, (dict, list)) else v for v in args.values()))
                 v = r[0][0] if r else None
                 return h.reply(204, b"") if v == "" else h.reply(200, v if v is not None else None)
             except psycopg2.Error as e:
+                if (e.pgcode or '').startswith('PT'): return h.reply(int(e.pgcode[2:]), {"code": e.pgcode, "message": e.diag.message_primary})
                 code = 401 if e.pgcode == "42501" else 400
                 return h.reply(code, {"code": e.pgcode, "message": e.diag.message_primary})
         if path.startswith("/storage/v1/object/"):
@@ -154,8 +155,13 @@ class Fake:
                     if len(body) > lim: return h.reply(413, {"message": "The object exceeded the maximum allowed size"})
                     if h.headers["Content-Type"] not in kinds: return h.reply(415, {"message": "mime type not supported"})
                     self.as_user(uid, "insert into storage.objects (bucket_id, name) values (%s, %s)", bucket, name)
+                    self.sql("update storage.objects set metadata = jsonb_build_object('size', %s) where bucket_id = %s and name = %s", len(body), bucket, name)
                     self.files[f"{bucket}/{name}"] = (body, h.headers["Content-Type"])
                     return h.reply(200, {"Key": name})
+                if method == "GET":  # a private file, for its owner
+                    bucket, name = name.split("/", 1)
+                    if not self.as_user(uid, "select 1 from storage.objects where bucket_id = %s and name = %s", bucket, name): return h.reply(400, {"message": "Object not found"})
+                    return h.reply(200, *self.files[f"{bucket}/{name}"])
                 if self.as_user(uid, "delete from storage.objects where bucket_id = %s and name = %s", bucket, name): self.files.pop(f"{bucket}/{name}", None)
                 return h.reply(200, {})
             except psycopg2.Error as e:

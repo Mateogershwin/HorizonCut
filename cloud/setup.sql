@@ -7,7 +7,7 @@
 
 -- Use a project of its own. This locks every table and function in "public", which would break another app sharing it.
 do $$ begin
-  if exists (select 1 from pg_tables where schemaname = 'public' and tablename not in ('profiles', 'clips', 'follows', 'blocks', 'reports'))
+  if exists (select 1 from pg_tables where schemaname = 'public' and tablename not in ('profiles', 'clips', 'follows', 'blocks', 'reports', 'projects'))
     or (to_regclass('public.profiles') is not null and to_regclass('private.recovery') is null) then
     raise exception 'This project already has another app in it. Make a new, empty Supabase project for HorizonCut.';
   end if;
@@ -288,6 +288,90 @@ begin
   end if;
 end $$;
 
+/* ---------- Projects kept in the cloud ---------- */
+-- Private to their owner. The files are in the "projects" bucket as <owner>/<media id>/<part number>.
+create table if not exists public.projects (
+  owner uuid not null references public.profiles (id) on delete cascade,
+  id text not null check (id ~ '^p[a-z0-9]{4,40}$'),
+  name text not null check (char_length(name) between 1 and 100),
+  data jsonb not null,
+  thumb text not null default '' check (char_length(thumb) <= 100000),
+  files jsonb not null, -- [{id, name, type, size, parts}]
+  seconds real not null default 0,
+  version int not null default 1, -- goes up with every save, so two devices can't overwrite each other
+  updated_at timestamptz not null default now(),
+  primary key (owner, id)
+);
+alter table public.projects enable row level security;
+
+/** How much each person may keep, in bytes. The free plan has 1 GB for everyone together. */
+create or replace function private.cloud_limit(u uuid) returns bigint language sql stable security definer set search_path = '' as $$
+  select case when staff then 700 else 250 end * 1048576::bigint from public.profiles where id = u;
+$$;
+create or replace function private.cloud_used(u uuid) returns bigint language sql stable security definer set search_path = '' as $$
+  select coalesce(sum((metadata ->> 'size')::bigint), 0)::bigint from storage.objects where bucket_id = 'projects' and name like u::text || '/%';
+$$;
+create or replace function public.cloud_space() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := private.me();
+begin
+  return jsonb_build_object('used', private.cloud_used(u), 'limit', private.cloud_limit(u));
+end $$;
+create or replace function public.cloud_open() returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce(private.cloud_used(auth.uid()) < private.cloud_limit(auth.uid()), false);
+$$;
+
+create or replace function public.cloud_projects() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'thumb', thumb, 'seconds', seconds, 'version', version, 'updated', updated_at)
+    order by updated_at desc), '[]') from public.projects where owner = auth.uid();
+$$;
+create or replace function public.cloud_project(p_id text) returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', id, 'name', name, 'thumb', thumb, 'seconds', seconds, 'version', version, 'updated', updated_at, 'data', data, 'files', files)
+  from public.projects where owner = auth.uid() and id = p_id;
+$$;
+create or replace function public.cloud_files() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(name), '[]') from storage.objects where bucket_id = 'projects' and name like auth.uid()::text || '/%';
+$$;
+
+/** Saves a project. `p_version` is the one it was changed from, or 0 for a new one. Returns the new version. */
+create or replace function public.cloud_save(p_id text, p_name text, p_data jsonb, p_thumb text, p_files jsonb, p_seconds real, p_version int)
+returns int language plpgsql security definer set search_path = '' as $$
+declare u uuid := private.me(); was int; f jsonb;
+begin
+  if octet_length(p_data::text) > 3000000 or jsonb_array_length(p_files) > 500 then raise exception 'That project is too big for the cloud.'; end if;
+  for f in select * from jsonb_array_elements(p_files) loop
+    if (select count(*) from storage.objects where bucket_id = 'projects' and name like u::text || '/' || (f ->> 'id') || '/%') < (f ->> 'parts')::int
+      or f ->> 'id' !~ '^[a-z0-9]+$' then
+      raise exception 'The files did not finish uploading.';
+    end if;
+  end loop;
+  perform pg_advisory_xact_lock(hashtext(u::text || p_id));
+  select version into was from public.projects where owner = u and id = p_id;
+  if was is null and p_version > 0 then raise exception 'This project was taken out of the cloud on another device.' using errcode = 'PT410'; end if;
+  if was is not null and was <> p_version then raise exception 'This project was changed on another device.' using errcode = 'PT409'; end if;
+  if was is null and (select count(*) from public.projects where owner = u) >= 50 then raise exception 'You can keep 50 projects in the cloud.'; end if;
+  insert into public.projects (owner, id, name, data, thumb, files, seconds) values (u, p_id, p_name, p_data, p_thumb, p_files, p_seconds)
+    on conflict (owner, id) do update set name = excluded.name, data = excluded.data, thumb = excluded.thumb, files = excluded.files,
+      seconds = excluded.seconds, version = public.projects.version + 1, updated_at = now();
+  return coalesce(was, 0) + 1;
+end $$;
+
+/** The person's files that no project of theirs uses. Recent ones may belong to an upload that is still going. */
+create or replace function public.cloud_spare(p_hours int default 24) returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(o.name), '[]') from storage.objects o
+  where o.bucket_id = 'projects' and o.name like auth.uid()::text || '/%' and o.created_at < now() - make_interval(hours => greatest(p_hours, 1))
+    and not exists (select 1 from public.projects p, jsonb_array_elements(p.files) f where p.owner = auth.uid() and f ->> 'id' = split_part(o.name, '/', 2));
+$$;
+/** Takes a project out of the cloud. Returns its files that nothing else uses, for the app to delete. */
+create or replace function public.cloud_remove(p_id text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u uuid := private.me(); gone jsonb;
+begin
+  delete from public.projects where owner = u and id = p_id returning files into gone;
+  return (select coalesce(jsonb_agg(o.name), '[]') from storage.objects o
+    where o.bucket_id = 'projects' and o.name like u::text || '/%'
+      and split_part(o.name, '/', 2) in (select f ->> 'id' from jsonb_array_elements(coalesce(gone, '[]')) f)
+      and not exists (select 1 from public.projects p, jsonb_array_elements(p.files) f where p.owner = u and f ->> 'id' = split_part(o.name, '/', 2)));
+end $$;
+
 /* ---------- Who may call what ---------- */
 revoke all on schema private from public, anon, authenticated;
 revoke all on all tables in schema public from anon, authenticated;
@@ -298,6 +382,8 @@ grant execute on function public.name_free(text), public.profile(text), public.p
 grant execute on function public.start_profile(text), public.me(), public.save_profile(text, text, text), public.delete_account(),
   public.set_follow(text, boolean), public.set_block(text, boolean), public.post_clip(text, text, text, int, int, real),
   public.delete_clip(uuid), public.report(uuid, text, text), public.reports_open(), public.judge(uuid, text, boolean) to authenticated;
+grant execute on function public.cloud_space(), public.cloud_open(), public.cloud_projects(), public.cloud_project(text), public.cloud_files(),
+  public.cloud_save(text, text, jsonb, text, jsonb, real, int), public.cloud_spare(int), public.cloud_remove(text) to authenticated;
 
 /* ---------- Video files ---------- */
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -312,6 +398,19 @@ create policy "clips: see your own" on storage.objects for select to authenticat
   using (bucket_id = 'clips' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "clips: remove your own" on storage.objects for delete to authenticated
   using (bucket_id = 'clips' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('projects', 'projects', false, 52428800, array['application/octet-stream'])
+  on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "projects: add your own" on storage.objects;
+drop policy if exists "projects: see your own" on storage.objects;
+drop policy if exists "projects: remove your own" on storage.objects;
+create policy "projects: add your own" on storage.objects for insert to authenticated
+  with check (bucket_id = 'projects' and (storage.foldername(name))[1] = (select auth.uid())::text and (select public.cloud_open()));
+create policy "projects: see your own" on storage.objects for select to authenticated
+  using (bucket_id = 'projects' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "projects: remove your own" on storage.objects for delete to authenticated
+  using (bucket_id = 'projects' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- To see reports, make yourself staff (use your own username):
 --   update public.profiles set staff = true where username = 'yourname';

@@ -37,6 +37,7 @@
     const d = data || {};
     const e = new Error(PLAIN[d.error_code] || (r.status === 429 ? PLAIN.over_request_rate_limit : d.message || d.msg || 'Something went wrong. Try again.'));
     e.status = r.status;
+    e.code = d.code;
     throw e;
   }
 
@@ -64,6 +65,7 @@
   HC.cloud = {
     on: !!(url && key),
     get signedIn() { return !!session; },
+    get userId() { return session && session.id; },
     call,
     /** Resolves to the recovery code, which is shown once and stored only in scrambled form. */
     async join(username, password) {
@@ -110,6 +112,32 @@
       });
       return path;
     },
+    /* Files of projects kept in the cloud. Only their owner can reach these. */
+    async put(path, blob, onProgress) {
+      const t = await token();
+      if (!t) throw new Error('Please log in first.');
+      await new Promise((ok, no) => {
+        const x = new XMLHttpRequest();
+        x.open('POST', `${url}/storage/v1/object/projects/${path}`);
+        x.setRequestHeader('apikey', key);
+        x.setRequestHeader('Authorization', 'Bearer ' + t);
+        x.setRequestHeader('Content-Type', 'application/octet-stream');
+        if (onProgress) x.upload.onprogress = (e) => onProgress(e.loaded / e.total);
+        x.onload = () => {
+          if (x.status < 300 || /Duplicate|already exists/.test(x.responseText)) ok();
+          else no(new Error(/row-level security/.test(x.responseText) ? 'Your cloud space is full. This project is still safe on this device.' : 'The upload didn\'t work. Try again.'));
+        };
+        x.onerror = () => no(new Error('The upload was cut off. Check your internet and try again.'));
+        x.send(blob.slice(0, blob.size, 'application/octet-stream'));
+      });
+    },
+    async get(path) {
+      let r;
+      try { r = await fetch(`${url}/storage/v1/object/authenticated/projects/${path}`, { headers: { apikey: key, Authorization: 'Bearer ' + (await token()) } }); } catch (_) { r = null; }
+      if (!r || !r.ok) throw new Error('The download was cut off. Check your internet and try again.');
+      return r.blob();
+    },
+    drop: async (path) => send('/storage/v1/object/projects/' + path, { method: 'DELETE', token: await token() }).catch(() => {}),
     removeFile: async (path) => send('/storage/v1/object/clips/' + path, { method: 'DELETE', token: await token() }).catch(() => {}),
   };
 })(globalThis.HC);

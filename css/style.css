@@ -83,8 +83,8 @@ header { display: flex; align-items: center; gap: 12px; padding: 6px 14px; backg
 #name { background: none; padding: 1px 6px; font: 600 16px/1.3 var(--display); width: 100%; min-width: 0; text-overflow: ellipsis; }
 #name:hover { border-color: var(--line); }
 #saved { color: var(--muted); font-size: 12px; padding-left: 7px; min-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.look { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; flex: none; }
-.look svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.look, .look-like:not([hidden]) { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; flex: none; }
+.look svg, .look-like svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .look .moon, [data-theme=night] .look .sunny { display: none; } [data-theme=night] .look .moon { display: block; }
 #export { font: 600 16px/1.2 var(--display); padding: 9px 20px; flex: none; }
 
@@ -271,7 +271,10 @@ progress { width: 100%; accent-color: var(--act); }
 .project-pic { display: grid; place-items: center; aspect-ratio: 16/9; background: var(--well); margin-bottom: 8px; border-radius: 8px; overflow: hidden; }
 .project-pic img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 #projects-none { max-width: 70ch; }
-.project-save { color: #fff; position: absolute; left: 6px; top: 6px; height: 28px; padding: 0 9px; font-size: 12.5px; background: rgba(0,0,0,.65); }
+.project-acts { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 8px; } .project-acts button { padding: 4px 9px; font-size: 12.5px; }
+.project-cloud.on { background: none; padding-left: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+#to-cloud[aria-pressed=true] { background: var(--sun); color: var(--sun-ink); }
+#cloud-text { max-width: 52ch; }
 .project-delete { color: #fff; position: absolute; right: 6px; top: 6px; width: 28px; height: 28px; padding: 0; background: rgba(0,0,0,.65); }
 .fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 12px; }
 .fx-tile { padding: 0 0 6px; background: none; overflow: hidden; }
@@ -359,6 +362,7 @@ dialog ol { padding-left: 20px; margin: 0 0 12px; } dialog li { margin-bottom: 6
   #editor > header { display: contents; }
   #go-home { grid-area: 1 / 1; margin: 4px 0 4px 8px; } #go-home img { width: 34px; height: 34px; display: block; }
   .title { grid-area: 1 / 2; width: auto; align-self: center; } #name { font-size: 16px; }
+  #to-cloud { display: none !important; }
   #editor > header .look { grid-area: 1 / 3; margin: 6px; } #export { grid-area: 1 / 4; margin: 6px 10px 6px 0; padding: 6px 16px; }
   main { grid-area: 2 / 1 / 3 / -1; grid-template-columns: minmax(0, 1fr); border: 0; }
   .timeline { grid-area: 3 / 1 / 4 / -1; height: clamp(236px, 38dvh, 330px); }

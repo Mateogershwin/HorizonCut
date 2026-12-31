@@ -112,6 +112,7 @@
     paintAccount();
     HC.home.greet(!!me);
     route();
+    HC.home.cloud();
   }
   function paintAccount() {
     $('join').hidden = !cloud.on || !!me;
@@ -236,6 +237,7 @@
         paintAccount();
         HC.home.greet(false);
         location.hash = '#/';
+        HC.home.cloud();
       }));
       if (me && me.staff) acts.append(button('Reports', '', () => reports()));
     } else {
@@ -404,7 +406,7 @@
   };
   $('me-delete').onclick = (e) => {
     const b = e.target;
-    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = 'Delete my account and all my clips?'; return; }
+    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = 'Delete my account, clips and cloud projects?'; return; }
     busy(b, async () => {
       for (let list; (list = await cloud.call('feed', { p_kind: 'by', p_username: me.username })).length;) {
         for (const c of list) {
@@ -412,6 +414,7 @@
           await Promise.all([cloud.removeFile(c.video), cloud.removeFile(c.thumb)]);
         }
       }
+      await HC.sync.removeAll();
       if (me.avatar) await cloud.removeFile(me.avatar);
       await cloud.call('delete_account');
       await cloud.logout();
@@ -512,7 +515,7 @@
   $('join').onclick = () => ask('join');
   for (const b of document.querySelectorAll('.rules-link')) b.onclick = () => $('rules-dialog').showModal();
 
-  HC.social = { on: cloud.on, route, post: (blob) => need(() => post(blob)), get me() { return me; } };
+  HC.social = { on: cloud.on, route, need, post: (blob) => need(() => post(blob)), get me() { return me; } };
   for (const n of document.querySelectorAll('[data-cloud]')) n.hidden = !cloud.on;
   if (cloud.on) tryName();
   paintAccount();
