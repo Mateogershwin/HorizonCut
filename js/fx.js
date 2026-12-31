@@ -4,8 +4,18 @@
   'use strict';
 
   const make = () => document.createElement('canvas').getContext('2d');
-  let cur = make(), next = make(); // picture so far, and the one being drawn
-  const tmp = make(), tmp2 = make();
+  let cur, next, tmp, tmp2; // the picture so far, the one being drawn, and two to work on
+  // A few sets, one per size. Resizing one set back and forth between the tiles and the preview is slow.
+  const sets = [];
+  function useSet() {
+    let i = sets.findIndex((s) => s.w === w && s.h === h);
+    if (i < 0) i = sets.length < 3 ? sets.push({ all: [make(), make(), make(), make()] }) - 1 : 2;
+    const [s] = sets.splice(i, 1);
+    sets.unshift(s); // newest first
+    s.w = w;
+    s.h = h;
+    [cur, next, tmp, tmp2] = s.all;
+  }
   let w = 0, h = 0, u = 0, mask = null; // u: short side in px
 
   function reset(g) {
@@ -621,6 +631,7 @@
     w = pw;
     h = ph;
     u = Math.min(w, h);
+    useSet();
     mask = maskCanvas && {
       canvas: maskCanvas, x: cut[0] * maskCanvas.width, y: cut[1] * maskCanvas.height,
       w: cut[2] * maskCanvas.width, h: cut[3] * maskCanvas.height,
@@ -718,11 +729,20 @@
     b.dataset.fx = id;
     return b;
   }
+  let restUntil = 0;
+  /** Holds the tiles still for a while, so they don't slow down what someone is doing. */
+  const rest = (ms) => { restUntil = performance.now() + ms; };
   setInterval(() => {
-    if (still.matches || document.hidden || document.body.classList.contains('playing') || document.querySelector('dialog[open]')) return;
+    if (performance.now() < restUntil || still.matches || document.hidden || document.body.classList.contains('playing') || document.querySelector('dialog[open]')) return;
     const t = performance.now() / 1000;
-    for (const c of tiles) if (c.isConnected) run(c, t); else tiles.delete(c);
+    for (const c of [...tiles]) {
+      tiles.delete(c);
+      if (!c.isConnected) continue;
+      tiles.add(c); // to the back, so slow computers get round to every tile in turn
+      run(c, t);
+      if (performance.now() / 1000 - t > 0.012) break;
+    }
   }, 70);
 
-  HC.fx = { LIST, GROUPS: ['Trending', 'AI', 'Blur', 'Style', 'Motion'], byId, active, named, needsPerson, process, tile, pictureTile, samplePicture, DEFAULT: 0.5 };
+  HC.fx = { LIST, GROUPS: ['Trending', 'AI', 'Blur', 'Style', 'Motion'], byId, active, named, needsPerson, process, tile, pictureTile, samplePicture, rest, DEFAULT: 0.5 };
 })(globalThis.HC);

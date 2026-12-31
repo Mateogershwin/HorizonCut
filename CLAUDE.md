@@ -23,6 +23,8 @@ Scripts attach to the global `HC` and load in the order listed in `index.html`.
 ## Preview rule
 The picture must never go blank while editing: `player.js` falls back to the last good frame, then a thumbnail, and holds the final frame at the end. Photos are capped at 2560px on import because browsers can fail to draw huge pictures with filters.
 
+Speed: while something moves (`player.moving`), `player.timed` measures each picture and, if slow, draws about 30 a second and then smaller. `player.full` is the full size, used whenever nothing moves. Never copy video frames while playing, and don't set the canvas size anywhere but `player.draw`.
+
 While paused, the selected clip is drawn without its in and out animations or transition (`settled` in `render.draw`), so new text or a photo with a fade in can be seen and edited at its first frame.
 
 ## Accounts, clips and followers

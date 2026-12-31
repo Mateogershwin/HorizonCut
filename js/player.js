@@ -22,6 +22,44 @@
       this.queued = false;
       this.unlocked = false;
       this.spare = { video: [], audio: [] };
+      this.full = [canvas.width, canvas.height]; // the picture's size when nothing is moving
+      this.easy();
+    }
+
+    /** Forgets that this project was slow to draw. */
+    easy() {
+      this.size = 1; // share of the full size used while something is moving
+      this.half = false; // draw about 30 pictures a second instead of 60
+      this.cost = this.count = 0;
+      this.drawn = 0;
+    }
+
+    get moving() { return this.playing || this.scrubbing || !!this.dragging; }
+
+    /** Something is being dragged. Speed matters more than sharpness until it stops. */
+    live() {
+      clearTimeout(this.dragging);
+      this.dragging = setTimeout(() => { this.dragging = null; this.refresh(); }, 250);
+      this.refresh();
+    }
+
+    /** Draws, and sees how long it takes until the browser is ready again. That includes the graphics card's
+     *  part, which can't be timed directly. Too slow: first draw less often, then draw smaller while moving. */
+    timed() {
+      const from = performance.now();
+      this.sync();
+      this.draw();
+      if (!this.moving) return;
+      HC.fx.rest(400);
+      requestAnimationFrame(() => {
+        const ms = performance.now() - from;
+        if (ms > 500 || document.hidden) return; // the tab was away
+        this.cost = this.count ? this.cost * 0.8 + ms * 0.2 : ms;
+        if (++this.count < 6) return;
+        if (!this.half) { if (this.cost < 22) return; this.half = true; } else if (this.cost > 36 && this.size > 0.5) this.size = this.size > 0.7 ? 0.7 : 0.5;
+        else return;
+        this.count = 0;
+      });
     }
 
     /** Redraws on the next frame, however many times it is called. */
@@ -30,20 +68,23 @@
       this.queued = true;
       requestAnimationFrame(() => {
         this.queued = false;
-        this.sync();
-        this.draw();
+        this.timed();
       });
     }
 
     draw() {
+      const share = this.moving ? this.size : 1;
+      const w = Math.round(this.full[0] * share), h = Math.round(this.full[1] * share);
+      if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
       HC.render.draw(this.ctx, this.project(), this.shownTime(), (c) => {
         const s = HC.media.store.get(c.mediaId);
         if (!s) return null;
         if (c.kind === 'image') return s.img;
         const e = this.els.get(c.id);
         if (e && e.el.readyState >= 2 && !e.el.seeking) {
+          if (this.playing) return e.el; // copying every frame would double the work
           this.keep(e);
-          return e.el;
+          return this.scrubbing && !HC.fx.needsPerson(c) ? e.held : e.el;
         }
         // Still loading or jumping: show the last good frame, or a thumbnail, never nothing.
         if (e && e.held) return e.held;
@@ -71,6 +112,18 @@
       e.heldAt = v.currentTime;
     }
 
+    /** While playing, a clip that is jumping leaves the last picture up for a moment instead of showing something older. */
+    waiting() {
+      const p = this.project(), t = this.shownTime();
+      const late = p.clips.some((c) => {
+        const e = c.kind === 'video' && t >= c.start && t < M.clipEnd(c) && this.els.get(c.id);
+        return e && (e.el.seeking || e.el.readyState < 2);
+      });
+      if (!late) this.late = 0;
+      else if (!this.late) this.late = performance.now();
+      return late && performance.now() - this.late < 300;
+    }
+
     /** The latest person mask for a clip. Asks for a newer one in the background when needed. */
     mask(c, src) {
       let m = this.masks.get(c.id);
@@ -78,11 +131,16 @@
       const at = c.kind === 'image' ? 0 : src.currentTime;
       if (at !== undefined && !m.busy && m.at !== at) {
         m.busy = true;
+        const from = performance.now();
         HC.ai.person(src).then((canvas) => {
           m.canvas = canvas;
           m.at = at;
           if (!this.playing) this.refresh();
-        }, (e) => { m.at = at; this.onError(e); }).finally(() => { m.busy = false; });
+        }, (e) => { m.at = at; this.onError(e); }).finally(() => {
+          // Finding a person is heavy, so while playing it gets at most half the time.
+          if (this.playing) setTimeout(() => { m.busy = false; }, Math.min(400, performance.now() - from));
+          else m.busy = false;
+        });
       }
       return m.canvas;
     }
@@ -135,8 +193,13 @@
           this.onTick(this.t);
           return;
         }
-        this.sync();
-        this.draw();
+        // Screens can refresh 144 times a second; videos have 30 or 60 pictures.
+        const now = performance.now();
+        if (now - this.drawn > (this.half ? 28 : 13)) {
+          this.drawn = now;
+          if (this.waiting()) this.sync();
+          else this.timed();
+        }
         this.onTick(this.t);
         requestAnimationFrame(loop);
       };
@@ -144,6 +207,7 @@
     }
 
     pause() {
+      if (this.playing) for (const e of this.els.values()) if (e.el.localName === 'video' && !e.el.paused && e.el.readyState >= 2 && !e.el.seeking) this.keep(e);
       this.playing = false;
       for (const { el } of this.els.values()) el.pause();
       this.refresh();

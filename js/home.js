@@ -103,7 +103,7 @@
   }
   HC.home = { greet, pick };
 
-  let doomed = null;
+  let doomed = null, opening = false;
   async function show() {
     document.body.classList.add('at-home');
     $('home').hidden = false;
@@ -120,7 +120,20 @@
       if (r.thumb) { const i = new Image(); i.src = r.thumb; i.alt = ''; pic.append(i); }
       open.append(pic, el('strong', '', r.name), el('small', '', `${HC.time(r.duration)}, ${ago(r.updated)}`));
       open.onclick = async () => {
-        try { app.openProject(await HC.media.openProject(r.id)); } catch (e) { console.error(e); app.toast('That project could not be opened.'); }
+        if (opening) return;
+        opening = true;
+        open.classList.add('busy');
+        try {
+          const lost = [];
+          app.openProject(await HC.media.openProject(r.id, lost));
+          if (lost.length) app.toast(`This browser couldn't read ${lost.join(', ')}, so this is a copy without it. Your original project is unchanged.`);
+        } catch (e) {
+          console.error(e);
+          app.toast(`That project could not be opened. Reload the page and try again. (${e && e.message || e})`);
+        } finally {
+          opening = false;
+          open.classList.remove('busy');
+        }
       };
       const x = el('button', 'project-delete', '×');
       x.setAttribute('aria-label', 'Delete ' + r.name);

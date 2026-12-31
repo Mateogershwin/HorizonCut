@@ -199,24 +199,30 @@
     store.clear();
   }
 
-  /** Loads a project and its files. Media whose file has gone missing is dropped. */
-  async function openProject(id) {
+  /** Loads a project and its files. If a file is gone or can't be read, the rest opens as a copy, so the saved
+   *  original is not overwritten. `lost` gets the names of those files. */
+  async function openProject(id, lost = []) {
     const row = await tx('projects', 'readonly', (o) => o.get(id));
     const p = HC.model.upgrade(JSON.parse(row.data));
     unload();
     for (const m of p.media) {
-      const file = await tx('files', 'readonly', (o) => o.get(m.id));
-      if (!file) continue;
+      const read = () => tx('files', 'readonly', (o) => o.get(m.id));
+      const file = await read().catch(read).catch(() => null);
+      if (!file) { lost.push(m.name); continue; }
       const s = { file, url: URL.createObjectURL(file) };
       if (m.kind === 'image') {
         const pic = await loadImage(s.url).catch(() => null);
-        if (!pic) continue;
+        if (!pic) { lost.push(m.name); continue; }
         s.img = pic.img;
       }
       store.set(m.id, s);
     }
     p.media = p.media.filter((m) => store.has(m.id));
     p.clips = p.clips.filter((c) => !c.mediaId || store.has(c.mediaId));
+    if (lost.length) {
+      p.id = HC.model.uid('p');
+      p.name += ' (copy)';
+    }
     return p;
   }
 

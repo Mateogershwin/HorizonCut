@@ -66,6 +66,16 @@ try:
         assert p.evaluate("location.hash") == "#/"
         p.click(".project-open")
         p.wait_for_function("document.getElementById('home').hidden && HC.app.project.clips.length === 1")
+        # One file the browser can't read doesn't stop the project opening, and the original is left alone.
+        p.reload(); p.evaluate("HC.ready")
+        p.evaluate("""() => { const get = IDBObjectStore.prototype.get;
+          IDBObjectStore.prototype.get = function (k) { if (this.name === 'files') throw new DOMException('Failed to read large value', 'DataError'); return get.call(this, k); }; }""")
+        p.click(".project-open")
+        p.wait_for_function("document.getElementById('home').hidden")
+        assert "original project is unchanged" in p.inner_text("#toasts")
+        p.reload(); p.evaluate("HC.ready")
+        p.click(".project-open")
+        p.wait_for_function("document.getElementById('home').hidden && HC.app.project.clips.length === 1")
         p.goto("about:blank"); p.goto(site + "#/clips"); p.evaluate("HC.ready")
         p.click("text=Start a video")
         p.wait_for_function("location.hash === '#/' && !document.getElementById('home').hidden || document.getElementById('home').hidden")

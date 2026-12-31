@@ -68,6 +68,26 @@ with sync_playwright() as pw:
     assert P("c.map(k => +k.start.toFixed(1))") == [0, 4, 7, 0], P("c")
     page.wait_for_timeout(800)
 
+    # A slow computer gets a smaller picture while something moves, and the full one as soon as it stops.
+    slow = page.evaluate("""async () => {
+      const pl = HC.app.player, cv = pl.canvas, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const light = () => cv.getContext('2d').getImageData(cv.width / 2, cv.height / 2, 1, 1).data.slice(0, 3).reduce((a, b) => a + b);
+      HC.app.select(null); pl.seek(0); await wait(400);
+      const sync = pl.sync; let copies = 0; const keep = pl.keep;
+      pl.sync = function () { const till = performance.now() + 60; while (performance.now() < till); sync.call(this); };
+      pl.play(); await wait(300);
+      pl.keep = function (e) { if (this.playing) copies++; return keep.call(this, e); };
+      await wait(1500);
+      const during = [cv.width, pl.half, light()];
+      pl.sync = sync; pl.pause(); await wait(400);
+      const after = [cv.width, light()];
+      pl.keep = keep; pl.easy(); pl.seek(0); await wait(300);
+      return { during, after, full: pl.full[0], copies };
+    }""")
+    assert slow["during"][0] < slow["full"] and slow["during"][1] and slow["during"][2] > 150, slow
+    assert slow["after"][0] == slow["full"] and slow["after"][1] > 150, slow
+    assert slow["copies"] <= 1, slow
+
     # Cut 0-1s off the front: split at 1s, delete the left part and close the gap.
     page.click("#tracks", position={"x": 5, "y": 200}, force=True)
     page.evaluate("HC.app.select(null); HC.app.player.seek(1)")

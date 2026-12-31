@@ -31,7 +31,7 @@
     /** A change in progress (dragging a slider): show it, don't record it. */
     live() {
       this.reveal();
-      player.refresh();
+      player.live();
       updateFrame();
     },
 
@@ -98,10 +98,7 @@
       if (!this.selected && document.body.dataset.sheet === 'clip') this.sheet(null);
       const [w, h] = M.size(this.project);
       const k = (HC.madeFilters ? 480 : 720) / Math.min(w, h); // a lighter preview where filters are done by hand; export is full size
-      if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) {
-        canvas.width = Math.round(w * k);
-        canvas.height = Math.round(h * k);
-      }
+      player.full = [Math.round(w * k), Math.round(h * k)];
       if (document.activeElement !== $('name')) $('name').value = this.project.name;
       timeline.render();
       inspector.render(rebuild);
@@ -179,6 +176,7 @@
       $('saved').textContent = '';
       $('home').hidden = true;
       document.body.classList.remove('at-home');
+      player.easy();
       player.seek(0);
       this.refresh(true);
       timeline.fit();

@@ -148,7 +148,7 @@ with sync_playwright() as pw:
     page.click("[data-tab=text]")
     page.evaluate("HC.app.select(null); HC.app.player.seek(0)")
     page.wait_for_timeout(200)
-    white = lambda: page.evaluate("""() => { HC.app.player.draw(); const c = document.getElementById('canvas');
+    white = lambda: page.evaluate("""() => { HC.app.player.easy(); HC.app.player.draw(); const c = document.getElementById('canvas');
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] > 180 && d[i + 2] > 180) n++; return n; }""")
     assert white() == 0
