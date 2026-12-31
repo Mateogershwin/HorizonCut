@@ -105,7 +105,7 @@
         app.selected = c.id;
         c[k] = id;
         app.commit();
-        if (id === 'none') { player.pause(); return; }
+        if (id === 'none') { player.endPart(); return; }
         const end = M.clipEnd(c);
         if (k === 'animIn') player.playPart(c.start, Math.min(end, c.start + c.animDur + 0.5));
         else if (k === 'animOut') player.playPart(Math.max(c.start, end - c.animDur - 0.5), end - 0.02);
@@ -169,7 +169,7 @@
           c.trans = id === 'none' ? null : { type: id, dur: c.trans ? c.trans.dur : 0.8 };
           app.selected = c.id; // stay on this join while the preview plays
           app.commit();
-          if (!c.trans) player.pause();
+          if (!c.trans) player.endPart();
           else player.playPart(Math.max(0, c.start - 0.5), c.start + c.trans.dur + 0.4);
         },
       });

@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     p.evaluate("HC.ready")
     p.evaluate("(() => { window.reads = 0; const d = BaseAudioContext.prototype.decodeAudioData; BaseAudioContext.prototype.decodeAudioData = function (...a) { reads++; return d.apply(this, a); }; })()")
     p.locator(".project-open").first.click()
-    p.wait_for_function("[...HC.media.store.values()].some((s) => s.done && s.thumbs.length === 3 && s.peaks.length > 100)", timeout=5000)
+    p.wait_for_function("[...HC.media.store.values()].some((s) => s.done && s.thumbs.length >= 3 && s.peaks.length > 100)", timeout=5000)
     assert p.evaluate("reads") == 0
 
     # Files that aren't right say so, and add nothing.

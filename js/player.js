@@ -21,6 +21,9 @@
       this.audio = null;
       this.queued = false;
       this.unlocked = false;
+      this.back = null; // where to return to after playing a stretch
+      this.cue = null;
+      this.cued = false;
       this.spare = { video: [], audio: [] };
       this.full = [canvas.width, canvas.height]; // the picture's size when nothing is moving
       this.easy();
@@ -57,6 +60,7 @@
     timed() {
       const from = performance.now();
       this.sync();
+      if (this.cued) return;
       this.draw();
       if (!this.moving) return;
       HC.fx.rest(400);
@@ -155,6 +159,8 @@
     }
 
     seek(t) {
+      if (this.cue || this.playing) this.back = this.cue = null; // someone chose another place
+      this.cued = this.cued && !this.playing && this.back !== null;
       this.t = Math.max(0, t);
       if (this.playing) this.anchor();
       this.onTick(this.t);
@@ -166,17 +172,44 @@
       this.clock0 = performance.now();
     }
 
-    /** Plays one stretch, to show off a new animation or transition. */
+    /** Plays one stretch, to show off a new animation or transition, then goes back to where the playhead was. */
     playPart(from, to) {
+      const back = this.back ?? this.t;
       this.pause();
+      this.prime(); // while the tap still counts
+      this.back = back;
+      this.cued = true; // the picture stays as it is until the stretch is ready to start
       this.seek(from);
-      this.play(to);
+      const cue = (this.cue = {}), late = performance.now() + 1500;
+      const go = () => {
+        if (this.cue !== cue) return;
+        if (!this.ready() && performance.now() < late) { requestAnimationFrame(go); return; }
+        this.cue = null;
+        this.cued = false;
+        this.play(to);
+        this.back = back;
+      };
+      requestAnimationFrame(() => requestAnimationFrame(go)); // the first frame starts the video moving
     }
 
-    play(until = null) {
-      this.until = until;
-      const end = M.duration(this.project());
-      if (!end || this.playing) return;
+    /** Stops showing a stretch, and puts the playhead back. */
+    endPart() {
+      const { back } = this;
+      this.pause();
+      if (back !== null) this.seek(back);
+    }
+
+    /** Every video showing now has reached the right picture. */
+    ready() {
+      const p = this.project(), t = this.shownTime();
+      return p.clips.every((c) => {
+        const e = c.kind === 'video' && t >= c.start && t < M.clipEnd(c) && this.els.get(c.id);
+        return !e || e.el.error || (e.el.readyState >= 2 && !e.el.seeking);
+      });
+    }
+
+    /** Gets sound ready. Has to happen during a tap. */
+    prime() {
       if (!this.audio) {
         const AC = window.AudioContext || window.webkitAudioContext;
         this.audio = new AC();
@@ -184,6 +217,14 @@
       this.audio.resume();
       this.unlock();
       for (const e of this.els.values()) { e.el.muted = false; this.wire(e); }
+    }
+
+    play(until = null) {
+      this.until = until;
+      const end = M.duration(this.project());
+      if (!end || this.playing) return;
+      this.back = null;
+      this.prime();
       if (this.t >= end - 0.03) this.t = 0;
       this.playing = true;
       this.anchor();
@@ -193,10 +234,11 @@
         this.t = this.t0 + (performance.now() - this.clock0) / 1000;
         const stop = M.duration(this.project());
         if (this.until !== null && this.t >= this.until) {
-          this.pause();
+          this.endPart();
           return;
         }
         if (this.t >= stop) {
+          if (this.back !== null) { this.endPart(); return; }
           this.t = stop;
           this.pause();
           this.onTick(this.t);
@@ -218,12 +260,14 @@
     pause() {
       if (this.playing) for (const e of this.els.values()) if (e.el.localName === 'video' && !e.el.paused && e.el.readyState >= 2 && !e.el.seeking) this.keep(e);
       this.playing = false;
+      this.back = this.cue = null;
+      this.cued = false;
       for (const { el } of this.els.values()) el.pause();
       this.refresh();
       this.onTick(this.t);
     }
 
-    toggle() { this.playing ? this.pause() : this.play(); }
+    toggle() { this.playing || this.cue ? this.pause() : this.play(); }
 
     /* Phones only let a media element play once a tap has touched it, and that sticks to the element.
      * So elements are kept and reused, and a few spares are touched at the first press of play. */

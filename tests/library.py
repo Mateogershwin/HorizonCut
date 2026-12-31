@@ -163,6 +163,18 @@ with sync_playwright() as pw:
         page.keyboard.press("Delete")
         page.wait_for_timeout(80)
         assert white() == 0, i
+    # Trying an animation shows it from its very start, then goes back to the chosen frame.
+    page.click("[data-tab=animation]")
+    page.evaluate("HC.app.select(HC.app.project.clips[0].id); HC.app.player.seek(1.7)")
+    page.wait_for_timeout(500)
+    page.evaluate("""() => { window.seen = []; const pl = HC.app.player, d = pl.draw; pl.draw = function () { if (this.playing) seen.push(this.t); return d.call(this); }; window.undraw = () => { pl.draw = d; }; }""")
+    page.click("#panel-animation [data-item=fade]")
+    page.wait_for_function("HC.app.player.playing")
+    page.wait_for_function("!HC.app.player.playing && !HC.app.player.cue")
+    page.wait_for_timeout(200)
+    seen = page.evaluate("undraw(), seen")
+    assert seen[0] < 0.06 and abs(page.evaluate("HC.app.player.t") - 1.7) < 0.001, (seen[:3], page.evaluate("HC.app.player.t"))
+    page.evaluate("HC.app.project.clips[0].animIn = 'none'; HC.app.commit()")
     # A photo with a fade in stays visible while it is selected, and still fades when it plays.
     page.evaluate("(() => { const c = HC.app.project.clips[0]; c.animIn = 'fade'; HC.app.select(c.id); HC.app.commit(); HC.app.player.seek(0); })()")
     page.wait_for_timeout(200)
