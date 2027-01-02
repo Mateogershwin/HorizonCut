@@ -97,7 +97,7 @@
       if (this.selected && !M.getClip(this.project, this.selected)) this.selected = null;
       if (!this.selected && document.body.dataset.sheet === 'clip') this.sheet(null);
       const [w, h] = M.size(this.project);
-      const k = (HC.madeFilters ? 480 : 720) / Math.min(w, h); // a lighter preview where filters are done by hand; export is full size
+      const k = (HC.madeFilters ? 480 : watching ? Math.min(1080, Math.max(720, Math.min(screen.width, screen.height) * devicePixelRatio)) : 720) / Math.min(w, h); // a lighter preview where filters are done by hand; export is full size
       player.full = [Math.round(w * k), Math.round(h * k)];
       if (document.activeElement !== $('name')) $('name').value = this.project.name;
       timeline.render();
@@ -481,13 +481,61 @@
   function layoutStage() {
     const wrap = $('stage').getBoundingClientRect();
     const [w, h] = M.size(app.project);
-    const k = Math.max(0.01, Math.min((wrap.width - 32) / w, (wrap.height - 76) / h));
+    const k = Math.max(0.01, Math.min((wrap.width - (watching ? 0 : 32)) / w, (wrap.height - (watching ? 0 : 76)) / h));
     $('view').style.width = w * k + 'px';
     $('view').style.height = h * k + 'px';
-    $('safe').hidden = !prefs.safe || app.project.ratio !== '9:16';
+    $('safe').hidden = watching || !prefs.safe || app.project.ratio !== '9:16';
     updateFrame();
   }
   new ResizeObserver(layoutStage).observe($('stage'));
+
+  /* ---------- Full screen: just the video, with its own controls ---------- */
+  let watching = false, picked = null, quiet = null;
+  /** Shows the controls, and hides them again once nothing has moved for a while. */
+  function stir() {
+    $('stage').classList.remove('still');
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { if (watching && player.playing && !player.scrubbing) $('stage').classList.add('still'); }, 2500);
+  }
+  function watch(on) {
+    if (on === watching || (on && !app.project.clips.length)) return;
+    watching = on;
+    document.body.classList.toggle('watching', on);
+    if (on) {
+      stopPicking();
+      picked = app.selected;
+      app.select(null); // no box around a clip
+      // iPhones can't make a page full screen, so there it only fills the window.
+      const ask = $('stage').requestFullscreen || $('stage').webkitRequestFullscreen;
+      const r = ask && ask.call($('stage'));
+      if (r && r.then) r.then(() => {
+        const [w, h] = M.size(app.project);
+        if (watching && matchMedia('(pointer: coarse)').matches && screen.orientation && screen.orientation.lock) return screen.orientation.lock(w > h ? 'landscape' : 'portrait');
+      }).catch(() => {});
+      $('watch-play').focus({ preventScroll: true });
+      if (!player.playing) player.play();
+      stir();
+    } else {
+      clearTimeout(quiet);
+      $('stage').classList.remove('still');
+      player.pause();
+      player.scrubbing = false;
+      const open = document.fullscreenElement || document.webkitFullscreenElement;
+      if (open) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      if (picked && M.getClip(app.project, picked)) app.select(picked);
+      $('watch').focus({ preventScroll: true });
+    }
+    app.refresh();
+  }
+  $('watch').onclick = () => watch(true);
+  $('watch-close').onclick = () => watch(false);
+  $('watch-play').onclick = () => { player.toggle(); stir(); };
+  for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => {
+    if (!(document.fullscreenElement || document.webkitFullscreenElement)) watch(false); // Esc, or the phone's back button
+  });
+  $('stage').addEventListener('pointermove', () => { if (watching) stir(); });
+  $('watch-at').oninput = (e) => { player.scrubbing = true; player.seek(+e.target.value); stir(); };
+  $('watch-at').onchange = () => { player.scrubbing = false; player.refresh(); };
 
   const visibleNow = (c) => player.t >= c.start - 1e-3 && player.t <= M.clipEnd(c);
   function updateFrame() {
@@ -539,6 +587,7 @@
   $('view').addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    if (watching) { player.toggle(); stir(); return; }
     if (picking) {
       const q = $('view').getBoundingClientRect(), [w, h] = M.size(app.project);
       pickAt(((e.clientX - q.left) / q.width) * w, ((e.clientY - q.top) / q.height) * h);
@@ -584,6 +633,11 @@
 
   /* ---------- Transport and edit buttons ---------- */
   function showTime(t) {
+    const whole = M.duration(app.project);
+    $('watch').hidden = !app.project.clips.length;
+    $('watch-at').max = whole;
+    $('watch-at').value = t;
+    $('watch-time').textContent = `${HC.time(t)} / ${HC.time(whole)}`;
     $('time').textContent = `${HC.time(t, true)} / ${HC.time(M.duration(app.project), true)}`;
   }
   let lastCut = null;
@@ -600,7 +654,8 @@
     timeline.movePlayhead(t, player.playing);
     if (document.body.classList.contains('playing') !== player.playing) {
       document.body.classList.toggle('playing', player.playing);
-      $('play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+      for (const id of ['play', 'watch-play']) $(id).setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+      if (watching) stir();
     }
     updateFrame();
     updateButtons();
@@ -684,6 +739,12 @@
 
   window.addEventListener('keydown', (e) => {
     const n = e.target;
+    if (watching) {
+      stir();
+      if (e.key === 'Escape') { watch(false); return; }
+      if (e.target.matches('button') && e.key === ' ') return; // presses the button
+      if (!/^( |f|home|end|arrowleft|arrowright)$/i.test(e.key)) return; // nothing that edits
+    }
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !document.body.classList.contains('at-home')) {
       if (picking) { stopPicking(); return; }
       // Finish whatever is being typed or slid, then let go of the clip.
@@ -703,6 +764,7 @@
     else if (key === ' ') { if (n.matches('button')) n.blur(); if (!$('play').disabled) run = actions.play; else return; }
     else if (key === 's') run = actions.split;
     else if (key === 'k') run = () => app.toggleKey();
+    else if (key === 'f') run = () => watch(!watching);
     else if (key === 'delete' || key === 'backspace') run = () => actions.delete(e.shiftKey);
     else if (n.type === 'range') return;
     else if (key === 'arrowleft') run = () => player.seek(player.t - (e.shiftKey ? 1 : 1 / 30));
